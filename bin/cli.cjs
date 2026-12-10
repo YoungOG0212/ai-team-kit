@@ -9,7 +9,6 @@ const { runApiMain } = require('../lib/run-api.cjs');
 const { installKit, uninstallKit, detectEnvironment } = require('../lib/installer.cjs');
 const { runDoctor, formatDoctorReport } = require('../lib/doctor.cjs');
 const { startRun, finishRun, readRuns, formatRuns, getRunsPath } = require('../lib/runlog.cjs');
-const { runEvalMain } = require('../lib/eval.cjs');
 
 function printHelp() {
   console.log(`ai-team-kit — Portable multi-AI collaboration kit
@@ -28,8 +27,6 @@ Usage:
                                         Show detected CLIs, env vars, and active profile
   ai-team-kit run-cli <status|review|ask|delegate> [--scope <path>] [--revert-out-of-scope] [--no-subagents] [--json] [flags...]
   ai-team-kit run-api <status|chat|reason|batch> [--json] [flags...]
-  ai-team-kit eval --suite <file.json> [--target api:<name>|cli:<name>]... [--out <file>] [--json]
-                                        Run your own test cases against one or more models
   ai-team-kit runs [--limit <n>] [--json]
                                         Show the last runs from the local log (runs.jsonl)
 
@@ -258,11 +255,6 @@ async function main() {
       finishRun(code);
     }
     process.exitCode = code;
-    return;
-  }
-
-  if (cmd === 'eval') {
-    process.exitCode = await runEvalMain(argv.slice(1));
     return;
   }
 

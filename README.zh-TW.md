@@ -17,7 +17,7 @@
 
 - **零依賴 & 全跨平台**：純 Node.js（≥ 18），完整支援 Windows（PowerShell 5.1+ / CMD）、macOS 與 Linux（GitHub Actions CI 橫跨三平台 × Node 18/20/22）。
 - **硬性範圍稽核（`delegate --scope`，`exit 44`）**：動手派工前後自動快照 git 狀態，揪出允許範圍外的檔案改動（`[SCOPE_VIOLATION]`），並支援 `--revert-out-of-scope` 安全撤回越界修改（保留派工前原有的未提交改動）。檔名一律照字面比對（Next.js 的 `app/[id]/` 不會誤傷其他檔案）。被 git 忽略的檔案（如 `.env`）被改到會回報，但不會撤回（git 裡沒有它的原始版本）。所以測試或建置工具在允許範圍外寫出的被忽略檔案（如 `.eslintcache`、`*.log`）也會被列出，可多加一個 `--scope "*.log"` 放行；被忽略的資料夾**裡面**（`node_modules/`、`dist/`）的改動偵測不到。如果 worker 改了 `.git/config`、hooks 或 `info/attributes`，稽核會在執行 git 之前停下，什麼都不撤回。
-- **執行紀錄 & 用你自己的題目評測模型（`runs`、`eval`）**：每次 `run-cli` / `run-api` 都會在 `~/.config/ai-team-kit/runs.jsonl` 記一行（供應商、模型、結束代碼、耗時、token 用量，**不記**提示詞與回答）。`ai-team-kit eval` 把**你的**測試題目同時丟給多個模型比較，用實際工作的表現挑模型，而不是看公開跑分。
+- **輕量執行紀錄（`runs`）**：每次 `run-cli` / `run-api` 都會在 `~/.config/ai-team-kit/runs.jsonl` 記一行（供應商、模型、結束代碼、耗時、token 用量，**不記**提示詞與回答），可用 `ai-team-kit runs` 查看最近紀錄。
 - **一鍵體檢（`doctor`）& 結構化 `--json` 輸出**：執行 `ai-team-kit doctor` 一次檢查 Node、設定檔、本機 runtime、各 Agent Skill 版本漂移、CLI/環境變數與目前目錄政策；核心指令皆支援 `--json` 輸出標準化信封。
 - **設定檔驅動（`personal` / `work` / `work-copilot`）**：將通用的協作技能與本機 CLI、API 端點、環境變數徹底分離（`~/.config/ai-team-kit/config.json`），換電腦或進公司只需切換 Profile。*註：Profile 僅負責切換預設 Provider，真正的企業合規阻擋由 `.ai-team.json` 執行。*
 - **企業合規護欄（`.ai-team.json`）**：在啟動任何 CLI 或發出任何 HTTP 請求*之前*，硬性阻擋未授權或外部 Provider（回傳 `exit 43`、`[POLICY_BLOCKED]`）。採嚴格 schema 驗證，欄位拼錯或型別錯誤一律 fail-closed 拒放。
@@ -114,50 +114,9 @@ node bin/cli.cjs run-cli ask --no-subagents --prompt "..."
 
 ---
 
-## 執行紀錄與模型評測
+## 執行紀錄（Run Log）
 
-跑分很少能告訴你哪個模型最適合**你的**程式碼。這兩個小工具幫你自己找答案：
-
-**`runs.jsonl`**：每次 `run-cli` / `run-api` 都會在 `~/.config/ai-team-kit/runs.jsonl` 加一行：時間、指令、供應商、模型、結束代碼、耗時、token 用量和專案資料夾名稱。提示詞、檔案內容和回答**一律不記**。用 `node bin/cli.cjs runs` 看最近幾次（可加 `--limit <n>`、`--json`）。檔案超過 5 MB 會自動換新檔。要關掉紀錄，在 `config.json` 最外層設 `"logRuns": false`，或設環境變數 `AI_TEAM_NO_LOG=1`。
-
-**`eval`**：從你的實際工作挑幾題，寫成測試題，同時丟給多個模型：
-
-```json
-{
-  "name": "my-tasks",
-  "targets": ["api:deepseek", "cli:claude"],
-  "cases": [
-    {
-      "id": "date-util",
-      "prompt": "Write a TypeScript function isWeekend(d: Date): boolean. Code only.",
-      "expect": { "contains": ["isWeekend"], "notContains": ["any"], "regex": ["/getDay\\(\\)/"] }
-    },
-    {
-      "id": "explain-bug",
-      "promptFile": "cases/explain-bug.txt",
-      "mode": "reason",
-      "files": ["src/cart.ts"],
-      "expect": { "json": true, "maxDurationMs": 60000 }
-    }
-  ]
-}
-```
-
-```bash
-node bin/cli.cjs eval --suite evals/my-tasks.json --out .ai/eval/latest.json
-node bin/cli.cjs eval --suite evals/my-tasks.json --target api:openrouter --target cli:codex
-```
-
-| 題目欄位 | 說明 |
-| :--- | :--- |
-| `id` | 題目名稱，結果表會顯示 |
-| `prompt` / `promptFile` | 題目內容（`promptFile` 是相對於題庫檔的路徑） |
-| `mode` | API 目標用 `chat`（預設）或 `reason`；CLI 目標一律用唯讀的 `ask`。評測永遠不會改檔案。 |
-| `files` | 一併送給 API 目標的檔案（相對於 `--cwd`） |
-| `expect` | `contains`、`notContains`（完全比對文字）、`regex`（`"/pattern/flags"` 或一般寫法）、`json`（回答必須是 JSON）、`maxDurationMs` |
-| `timeoutMs` | 這一題的 worker 逾時 |
-
-目標依序取自 `--target`（可重複）、題庫的 `targets`、你的預設 API 供應商。每一題都走正常的 `run-api` / `run-cli` 流程，所以 `.ai-team.json` 政策照樣生效。結果是每個模型的通過／失敗表；全部通過才回傳 `0`；每題在 `runs.jsonl` 記一行；加上 `--out` 會另存一份 JSON，裡面有每個模型的完整回答，方便並排比較。把題庫放在專案裡，每次供應商出新模型就重跑一次。自動檢查判斷不了美感（例如網頁好不好看），這部分請打開存下來的回答自己比。
+每次 `run-cli` / `run-api` 都會在 `~/.config/ai-team-kit/runs.jsonl` 加一行：時間、指令、供應商、模型、結束代碼、耗時、token 用量和專案資料夾名稱。提示詞、檔案內容和回答**一律不記**。用 `node bin/cli.cjs runs` 看最近幾次（可加 `--limit <n>`、`--json`）。檔案超過 5 MB 會自動換新檔。要關掉紀錄，在 `config.json` 最外層設 `"logRuns": false`，或設環境變數 `AI_TEAM_NO_LOG=1`。
 
 ## 異廠交叉審查（Cross-Vendor Review）
 
