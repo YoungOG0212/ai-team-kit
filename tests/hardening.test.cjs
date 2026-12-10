@@ -590,6 +590,16 @@ test('policy: symlinks and junctions cannot hide a protected folder', () => {
       'junction to non-git parent folder still discovers nested subfolder policy'
     );
 
+    // A symlink/junction named `node_modules` must NOT be skipped by LINK_SCAN_SKIP_DIRS
+    const outsideNm = path.join(root, 'outside-nm');
+    fs.mkdirSync(outsideNm);
+    fs.symlinkSync(secret, path.join(outsideNm, 'node_modules'), 'junction');
+    assert.equal(
+      ask({ cwd: outsideNm, extraPaths: findNestedPolicyFiles(outsideNm) }).allowed,
+      false,
+      'junction named node_modules still discovers protected policy'
+    );
+
     // Non-existent path beneath a symlinked directory still resolves its real ancestor's policy
     assert.equal(
       ask({ cwd: outside, extraPaths: ['dirlink/not-created-yet/file.ts'] }).allowed,
