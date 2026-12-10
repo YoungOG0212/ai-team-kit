@@ -2,10 +2,13 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
-## [Unreleased]
+## [1.4.1] - 2026-12-11
 
 ### Removed
 - **BREAKING**: Removed `ai-team-kit eval` (`lib/eval.cjs`) to keep the toolkit focused on multi-AI delegation, cross-vendor review, and compliance guardrails. `runs.jsonl` and `ai-team-kit runs` remain for lightweight local execution history.
+
+### Fixed
+- Registered all 5 test files explicitly in `package.json` `scripts.test` for Node 18/20/22 compatibility and added a meta-test guard in `tests/kit.test.cjs` so future test files cannot be silently skipped by CI.
 
 ## [1.4.0] - 2026-12-10
 
