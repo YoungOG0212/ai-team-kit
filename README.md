@@ -144,7 +144,7 @@ Each `review` / `ask` / `delegate` on a **Claude Code** or **Copilot** worker st
 
 ## Cross-Vendor Review
 
-Each installed copy of the skills calls the CLI as `node ".../cli.cjs" --host <runtime>` (e.g. `--host claude` under `~/.claude/skills`). When the host's vendor is known (Claude Code → Anthropic, Codex → OpenAI, Antigravity → Google) and the default reviewer is from the same vendor, `run-cli review` switches to the first `cliProviders` entry from another vendor and prints `[CROSS_VENDOR]`. If none is configured it prints `[SELF_REVIEW_WARNING]` and continues.
+Each installed copy of the skills calls the CLI as `node ".../cli.cjs" --host <runtime>` (e.g. `--host claude` under `~/.claude/skills`). When the host's vendor is known (Claude Code → Anthropic, Codex → OpenAI, Antigravity → Google) and the default reviewer is from the same vendor, `run-cli review` switches to the first *installed* `cliProviders` entry from another vendor and prints `[CROSS_VENDOR]`. If none is configured or installed it prints `[SELF_REVIEW_WARNING]` (naming any configured but missing CLI, such as `codex`) and continues with the default reviewer. `doctor` warns about configured CLIs that are not installed.
 
 A provider's vendor is its `vendor` field, otherwise inferred from its model (needed for multi-model CLIs such as Copilot: `claude-*` → anthropic, `gpt-*`/`o*` → openai, `gemini-*` → google), otherwise from its `kind`. You can also set the host manually with `--host <runtime>` or `AI_TEAM_HOST`.
 

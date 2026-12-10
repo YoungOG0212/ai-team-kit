@@ -9,6 +9,10 @@ All notable changes to `ai-team-kit` are documented in this file.
 - **`ai-team-kit sessions`** lists resumable worker sessions (`--limit`, `--json`).
 - The run log records the session id of each worker run.
 
+### Fixed
+- **`run-cli review` from a Claude Code host failed when Codex was not installed**: the default `personal` profile lists `codex` as a reviewer, so a Claude Code host switched to it and stopped with "not found in PATH". The cross-vendor switch now only picks reviewers whose CLI is installed; when none is, it keeps the default reviewer and prints `[SELF_REVIEW_WARNING]` naming the configured but missing CLIs. An explicit `--provider` that is not installed still exits `2`.
+- **`doctor`** now warns about every CLI provider in the active profile whose executable is missing, not only the default one.
+
 ## [2.0.0] - 2026-12-11
 
 This is the major release that should have carried the `eval` removal: 1.4.1 removed a command, which semver treats as a breaking change. If you are on 1.4.1, nothing else breaks when you upgrade.

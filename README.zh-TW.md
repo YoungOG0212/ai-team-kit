@@ -160,7 +160,7 @@ node bin/cli.cjs sessions
 
 ## 異廠交叉審查（Cross-Vendor Review）
 
-安裝到各個 Agent 的 Skill 都會在呼叫指令中帶入 `--host <runtime>`（例如 `~/.claude/skills` 內嵌 `--host claude`）。當主控廠牌已知（Claude Code → Anthropic、Codex → OpenAI、Antigravity → Google）且預設審查者屬於同一廠牌時，`run-cli review` 會自動切換為設定檔裡第一個不同廠牌的 `cliProviders` 並印出 `[CROSS_VENDOR]`；若找不到任何不同廠牌的可用工具，則會印出 `[SELF_REVIEW_WARNING]` 提醒後繼續執行。
+安裝到各個 Agent 的 Skill 都會在呼叫指令中帶入 `--host <runtime>`（例如 `~/.claude/skills` 內嵌 `--host claude`）。當主控廠牌已知（Claude Code → Anthropic、Codex → OpenAI、Antigravity → Google）且預設審查者屬於同一廠牌時，`run-cli review` 會自動切換為設定檔裡第一個**已安裝**的不同廠牌 `cliProviders` 並印出 `[CROSS_VENDOR]`；若找不到任何已設定且已安裝的不同廠牌工具，則會印出 `[SELF_REVIEW_WARNING]`（並列出有設定但沒安裝的 CLI，例如 `codex`），然後用預設審查者繼續執行。`doctor` 也會對有設定但沒安裝的 CLI 發出警告。
 
 Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推斷（支援像 Copilot 這樣單一 CLI 切換多廠模型的工具：`claude-*` → anthropic、`gpt-*`/`o*` → openai、`gemini-*` → google），最後依 `kind` 推斷。也可以透過 `--host <runtime>` 或環境變數 `AI_TEAM_HOST` 手動指定。
 
