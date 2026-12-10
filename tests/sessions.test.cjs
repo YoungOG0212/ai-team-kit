@@ -212,3 +212,23 @@ test('sessions: the store keeps only the newest 200 sessions', () => {
     fs.rmSync(cfgDir, { recursive: true, force: true });
   }
 });
+
+test('sessions: a folder reached through a symlink or junction counts as the same folder', () => {
+  const { samePath } = require('../lib/sessions.cjs');
+  const real = tmpDir('ai-team-sess-real-');
+  const linkParent = tmpDir('ai-team-sess-link-');
+  const link = path.join(linkParent, 'via-link');
+  try {
+    try {
+      fs.symlinkSync(real, link, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (e) {
+      return; // links not allowed here; nothing to check
+    }
+    assert.equal(samePath(real, link), true);
+    assert.equal(samePath(link, path.join(real, '.')), true);
+    assert.equal(samePath(real, linkParent), false);
+  } finally {
+    fs.rmSync(linkParent, { recursive: true, force: true });
+    fs.rmSync(real, { recursive: true, force: true });
+  }
+});
