@@ -42,6 +42,8 @@ Always list exact allowed files and acceptance criteria in the prompt, and pass 
 ```bash
 {{AI_TEAM_CLI}} run-cli delegate --cwd "<project_path>" --prompt-file ".ai/task.txt" --scope "src/components" --max-turns 15
 ```
+Add `--no-subagents` when a Claude Code worker should not start helpers of its own (cheaper, easier to audit).
+
 After completion, read any `[SCOPE_VIOLATION]` / `[SCOPE_REVERTED]` / `[SCOPE_WARN]` lines (printed even when the worker failed or timed out), check `git status` yourself if `--scope` was omitted, and run the tests yourself. `--scope` reports edited git-ignored files such as `.env` but never reverts them, and cannot see changes inside ignored folders (`node_modules/`, `dist/`).
 
 ## Exit codes
