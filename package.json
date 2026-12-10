@@ -1,0 +1,25 @@
+{
+  "name": "ai-team-kit",
+  "version": "1.0.0",
+  "description": "Portable, zero-dependency multi-AI agent collaboration kit (CLI + OpenAI-compatible API workers, Prefix Cache batching, quota fallback, and project-level compliance guardrails).",
+  "license": "MIT",
+  "bin": {
+    "ai-team-kit": "./bin/cli.cjs"
+  },
+  "scripts": {
+    "test": "node --test tests/kit.test.cjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "ai-agents",
+    "agent-skills",
+    "claude-code",
+    "deepseek",
+    "antigravity",
+    "cursor",
+    "codex",
+    "multi-agent"
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "activeProfile": "work",
+  "profiles": {
+    "work": {
+      "description": "Enterprise setup: internal LLM proxy only (no external third-party APIs)",
+      "defaultCliProvider": "claude",
+      "defaultApiProvider": "company-proxy",
+      "cliProviders": {
+        "claude": {
+          "kind": "claude",
+          "command": "claude",
+          "external": true,
+          "defaultReviewMaxTurns": 3,
+          "defaultAskMaxTurns": 6,
+          "defaultDelegateMaxTurns": 15
+        }
+      },
+      "apiProviders": {
+        "company-proxy": {
+          "baseUrl": "https://llm-proxy.internal.example/v1",
+          "apiKeyEnv": "COMPANY_LLM_API_KEY",
+          "defaultModel": "gpt-4o-mini",
+          "reasonModel": "o3-mini",
+          "external": false
+        }
+      }
+    }
+  }
+}

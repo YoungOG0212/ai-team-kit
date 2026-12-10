@@ -1,0 +1,5 @@
+{
+  "allowExternalApi": false,
+  "blockedProviders": ["deepseek"],
+  "allowedProviders": ["company-proxy", "ollama"]
+}

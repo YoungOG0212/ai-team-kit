@@ -1,0 +1,41 @@
+{
+  "activeProfile": "personal",
+  "profiles": {
+    "personal": {
+      "description": "Personal setup: Claude Code + DeepSeek official API + local Ollama",
+      "defaultCliProvider": "claude",
+      "defaultApiProvider": "deepseek",
+      "cliProviders": {
+        "claude": {
+          "kind": "claude",
+          "command": "claude",
+          "external": true,
+          "defaultReviewMaxTurns": 3,
+          "defaultAskMaxTurns": 6,
+          "defaultDelegateMaxTurns": 15
+        },
+        "codex": {
+          "kind": "codex",
+          "command": "codex",
+          "external": true
+        }
+      },
+      "apiProviders": {
+        "deepseek": {
+          "baseUrl": "https://api.deepseek.com",
+          "apiKeyEnv": "DEEPSEEK_API_KEY",
+          "defaultModel": "deepseek-chat",
+          "reasonModel": "deepseek-reasoner",
+          "external": true
+        },
+        "ollama": {
+          "baseUrl": "http://127.0.0.1:11434/v1",
+          "apiKeyEnv": "",
+          "defaultModel": "qwen2.5-coder:14b",
+          "reasonModel": "deepseek-r1:14b",
+          "external": false
+        }
+      }
+    }
+  }
+}
