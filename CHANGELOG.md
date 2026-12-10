@@ -2,6 +2,14 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [1.3.1] - 2026-12-10
+
+### Fixed
+- **`--revert-out-of-scope` could wipe unrelated files**: file names were passed to git as globs, so reverting `app/[id]/page.tsx` also restored `app/i/page.tsx` and destroyed the user's uncommitted edits there. Every git call in the scope audit now uses `--literal-pathspecs`.
+- **Planted git filters could run during the audit**: `.git/config`, hooks and `info/attributes` are now compared *before* the post-run `git status`; if they changed, the audit stops, reports exit `44` and reverts nothing.
+- **Scope results were hidden when the worker failed or timed out**: `[SCOPE_VIOLATION]`, `[SCOPE_REVERTED]` and `[SCOPE_WARN]` are now always printed; the worker's own exit code is kept.
+- **Edits to git-ignored files (e.g. `.env`) were invisible**: individually ignored files are now part of the snapshot and reported as out of scope; they are never auto-reverted. Changes inside ignored folders remain out of reach and are documented.
+
 ## [1.3.0] - 2026-12-10
 
 ### Added
