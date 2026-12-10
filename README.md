@@ -35,9 +35,10 @@ This auto-detects installed agent runtimes on your machine (Antigravity, Claude 
 # Check detected CLIs, env vars, and active profile
 node bin/cli.cjs status
 
-# Switch between personal and work profiles
+# Switch between personal, work, and Copilot-only work profiles
 node bin/cli.cjs profile list
 node bin/cli.cjs profile use work
+node bin/cli.cjs profile use work-copilot
 
 # Inspect active project compliance policy (.ai-team.json)
 node bin/cli.cjs policy --cwd /path/to/repo

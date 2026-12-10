@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const { buildDefaultConfig, getActiveProfile } = require('../lib/config.cjs');
 const { isLocalUrl, checkProviderPolicy } = require('../lib/policy.cjs');
-const { isQuotaError, EXCLUDE_DIFF_SPECS } = require('../lib/run-cli.cjs');
+const { isQuotaError, buildProviderCommand, EXCLUDE_DIFF_SPECS } = require('../lib/run-cli.cjs');
 const {
   stripOuterCodeFences,
   isApiQuotaError,
@@ -132,11 +132,34 @@ test('policy: isLocalUrl handles IPv6 [::1] and 127.0.0.0/8, rejects .local mDNS
   assert.equal(isLocalUrl('https://api.deepseek.com'), false);
 });
 
-test('config: getActiveProfile resolves default and throws on unknown profile', () => {
+test('config: getActiveProfile resolves default, work, work-copilot and throws on unknown profile', () => {
   const cfg = buildDefaultConfig();
   assert.equal(getActiveProfile(cfg).name, 'personal');
   assert.equal(getActiveProfile(cfg, 'work').name, 'work');
+  const copilotProf = getActiveProfile(cfg, 'work-copilot');
+  assert.equal(copilotProf.name, 'work-copilot');
+  assert.equal(copilotProf.profile.cliProviders['copilot-reviewer'].kind, 'copilot');
   assert.throws(() => getActiveProfile(cfg, 'nonexistent'), /Unknown profile/);
+});
+
+test('run-cli: buildProviderCommand supports copilot read-only review/ask and delegate with model switching', () => {
+  const rev = buildProviderCommand('copilot', 'review', {
+    prompt: 'Review patch',
+    providerCfg: { defaultModel: 'gpt-5' },
+  });
+  assert.ok(rev.args.includes('--deny-tool'));
+  assert.ok(rev.args.includes('write'));
+  assert.ok(rev.args.includes('shell'));
+  assert.ok(rev.args.includes('--model'));
+  assert.ok(rev.args.includes('gpt-5'));
+
+  const del = buildProviderCommand('copilot', 'delegate', {
+    prompt: 'Implement button',
+    model: 'claude-sonnet-4.5',
+    providerCfg: { defaultModel: 'gpt-4.1' },
+  });
+  assert.equal(del.args.includes('--deny-tool'), false);
+  assert.ok(del.args.includes('claude-sonnet-4.5'));
 });
 
 test('helpers: quota detection, reasoning models, fence extraction, lockfile globs, batch paths', () => {
