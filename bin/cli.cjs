@@ -133,7 +133,7 @@ async function main() {
     const cwdIdx = argv.indexOf('--cwd');
     const cwd = cwdIdx !== -1 && argv[cwdIdx + 1] ? argv[cwdIdx + 1] : process.cwd();
     const policies = findProjectPolicies(cwd);
-    const nested = findNestedPolicyFiles(cwd)
+    const nested = findNestedPolicyFiles(cwd, { warn: (m) => console.error(m) })
       .map((p) => findProjectPolicies(path.dirname(p))[0])
       .filter(Boolean);
     if (!policies.length && !nested.length) {
