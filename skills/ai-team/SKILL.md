@@ -1,46 +1,62 @@
 ---
 name: ai-team
 description: >-
-  Portable multi-AI orchestration workflow coordinating the primary host agent,
-  configured CLI workers (e.g. Claude Code, Codex), and OpenAI-compatible API
-  workers (e.g. DeepSeek, OpenRouter, Ollama, or company proxy) with
-  cross-vendor review, strict tier-matched quota fallback, and project-level
-  compliance guardrails.
+  Multi-AI team workflow: split work between you (the host agent), a CLI
+  worker (Claude Code / Codex / Copilot CLI) and a cheap OpenAI-compatible API
+  worker (DeepSeek / OpenRouter / Ollama / company proxy), with cross-vendor
+  review, tier-matched quota fallback and project compliance guardrails. Use
+  when the user asks for a second opinion, cross-review, "let another AI check
+  this", delegating bulk work (tests, mocks, i18n, CRUD) to a cheaper model,
+  or coordinating several AI agents on one task.
 ---
 
-# Portable Multi-AI Team Orchestration Skill
+# Multi-AI Team Orchestration
 
-Coordinate work across your **host agent**, **CLI workers** (`cli-worker`), and **OpenAI-compatible API workers** (`api-worker`) using `{{AI_TEAM_CLI}}`.
+Coordinate work across **you (the host agent)**, **CLI workers** (`cli-worker` skill) and **OpenAI-compatible API workers** (`api-worker` skill) using `{{AI_TEAM_CLI}}`.
 
-## Balanced Division of Labor
+## When NOT to use the team
+
+Delegation has real overhead (briefing, waiting, auditing). Do the work yourself when:
+- The change is small (roughly < 50 lines or 1–2 files) or you already have full context.
+- The task is exploratory / ambiguous and the spec would take longer to write than the code.
+- The user did not ask for it and the work is not repetitive volume or worth a second opinion.
+
+Use the team for: independent review of non-trivial changes, high-volume repetitive generation, or when the user explicitly asks.
+
+## Division of Labor
 
 | Tier | Worker | Primary Ownership |
 | :--- | :--- | :--- |
-| **Primary / High** | **Host Agent (Primary / `pro`)** | Orchestrator, interface contracts, backend APIs, cross-file refactors, integration, debugging, docs/README/explanations, running build/lint/test. |
-| **Primary / High** | **CLI Worker (`cli-worker`, e.g. Claude / Codex)** | Frontend UI & interactive components, tricky core logic, and cross-vendor `review` / architectural `ask`. |
-| **Light / Volume** | **API Worker (`api-worker`, e.g. DeepSeek / Proxy / Ollama)** | High-volume repetitive work: writing unit/integration tests, CRUD/DTO/types, mock data, i18n, repetitive data scripts (`chat`/`batch`), plus pure algorithm checks (`reason`). |
-| **Light / Volume** | **Host Light Subagents (`flash` / `flash_lite`)** | Fast repo exploration, summaries, browser verification, and light-tier fallback. |
+| **Primary** | **Host agent (you, strongest model)** | Orchestration, interface contracts, backend APIs, cross-file refactors, integration, debugging, docs, running build/lint/test. |
+| **Primary** | **CLI worker (`cli-worker`)** | Frontend UI & interactive components, tricky core logic, cross-vendor `review` and architectural `ask`. |
+| **Light** | **API worker (`api-worker`)** | High-volume repetitive work: unit/integration tests, CRUD/DTO/types, mock data, i18n, data scripts (`chat`/`batch`), plus pure algorithm checks (`reason`). |
+| **Light** | **Your own light/fast subagents** (whatever your runtime offers: e.g. Haiku/Explore subagents, Gemini Flash, a mini model) | Repo exploration, summaries, browser verification, light-tier fallback. |
+
+## Running workers: timeouts
+
+Workers are slow: `review`/`ask` can take up to 5 minutes and `delegate` up to 10 minutes.
+**Before calling `run-cli` or `run-api batch`, raise your shell tool's timeout to at least 10 minutes (600000 ms) or run the command in the background** and wait for it. Many hosts default to ~2 minutes and will kill the worker mid-run. If a worker itself times out (exit `124`), split the task or pass `--timeout-ms`.
 
 ## Compliance & Safety Guardrails
-- **Project Policy (`.ai-team.json`)**: `run-cli` and `run-api` automatically enforce `.ai-team.json` (`allowedProviders`, `blockedProviders`, `allowExternalApi`). If a call exits with code **`43` (`[POLICY_BLOCKED]`)**, respect the block immediately and never attempt to bypass it.
-- **Pre-delegation checkpoint**: Check `git status` before delegating writes; ensure uncommitted changes have a safe checkpoint.
+- **Project policy (`.ai-team.json`)**: `run-cli` and `run-api` enforce every `.ai-team.json` from the working directory up to the filesystem root (and the main checkout of a git worktree). If a call exits with code **`43` (`[POLICY_BLOCKED]`)**, respect the block immediately: do not retry with another provider, `--cwd`, inline file contents, curl, or any other route. Tell the user what was blocked.
+- **Pre-delegation checkpoint**: Check `git status` before delegating writes; make sure uncommitted changes have a safe checkpoint.
 - **Write boundaries**: Default API workers to new files or non-core directories (`tests/`, `locales/`, `mocks/`). Never let two agents edit the same file concurrently; isolate overlapping edits in a `git worktree`.
 
 ## Briefing & Post-Run Audit Discipline
-1. **Explicit file scope**: Every write delegation must list the exact allowed files/directories and acceptance criteria. Keep ambiguous cross-cutting edits in the host agent.
-2. **Phenomenon-only prompts for review/debug**: State only observed symptoms, file paths, and expected behavior — **never include your own hypothesis** so the reviewer does not blindly confirm it.
+1. **Explicit file scope**: Every write delegation must list the exact allowed files/directories and acceptance criteria. Keep ambiguous cross-cutting edits yourself.
+2. **Phenomenon-only prompts for review/debug**: State only observed symptoms, file paths and expected behavior — **never include your own hypothesis**, so the reviewer does not just confirm it.
 3. **Windows PowerShell 5.1 safety**: For multi-line or non-ASCII prompts, write the prompt to a temporary UTF-8 file under `.ai/` and pass `--prompt-file`.
-4. **Post-run audit**: Verify outputs are non-empty, then run `git status` — revert any edits made by a read-only run (`ask`/`review`) and any out-of-scope edits made by a write run (`delegate`).
+4. **Post-run audit**: Verify outputs are non-empty, then run `git status` — revert any edits made by a read-only run (`ask`/`review`) and any out-of-scope edits made by a write run (`delegate`). Run the tests yourself; never trust a worker's claim that they pass.
 
 ## Cross-Vendor Review (Never Self-Review)
-- Code written by the **Host Agent** → reviewed by the **CLI Worker** (`review --path <host_paths>`).
-- Code written by the **CLI Worker** → reviewed by the **Host Agent (Primary / `pro`)** (optionally add **API Worker `reason`** for tricky algorithms/state machines).
-- Tests/boilerplate written by the **API Worker** → executed and verified by the **Host Agent**.
+- Code written by **you** → reviewed by the **CLI worker** (`review --path <your_paths>`). `run-cli review` knows which runtime you are and automatically picks a reviewer from a different vendor; if it prints `[SELF_REVIEW_WARNING]`, tell the user no other-vendor reviewer is configured.
+- Code written by the **CLI worker** → reviewed by **you** (optionally add API worker `reason` for tricky algorithms/state machines).
+- Tests/boilerplate written by the **API worker** → executed and verified by **you**.
 
 ## Strict Tier-Matched Quota Fallback (Exit Code `42`)
-When a worker outputs `[QUOTA_EXCEEDED]` and exits with code **`42`**, do NOT blindly retry:
-- **Primary Tier (`CLI Worker` ⇄ `Host Primary`)**: Fall back only within the Primary Tier — never silently downgrade frontend UI or core business logic to light/cheap models. If both are exhausted, save state to `.ai/HANDOFF.md` and pause.
-- **Light / Volume Tier (`API Worker` ⇄ `Host Light Subagents`)**: Fall back within the Light Tier.
+When a worker outputs `[QUOTA_EXCEEDED]` and exits with **`42`**, do NOT blindly retry (transient rate limits were already retried internally):
+- **Primary tier (CLI worker ⇄ you)**: Fall back only within the primary tier — never silently downgrade frontend UI or core business logic to light/cheap models. If both are exhausted, save state to `.ai/HANDOFF.md` and pause.
+- **Light tier (API worker ⇄ your light subagents)**: Fall back within the light tier. A `batch` that stopped on quota can be resumed later with `--skip-existing`.
 
 ## Isolated Handoff (`.ai/HANDOFF.md`)
-- Store multi-step contracts and pause checkpoints in `.ai/HANDOFF.md` and ensure `.ai/` is excluded via `.git/info/exclude` or `.gitignore` so temporary AI notes never pollute git history.
+- Store multi-step contracts and pause checkpoints in `.ai/HANDOFF.md`; `.ai/` is added to `.git/info/exclude` automatically so temporary AI notes never pollute git history.

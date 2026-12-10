@@ -4,14 +4,15 @@ Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, 
 
 ## Key Features
 
-- **Zero Dependencies & Cross-Platform**: Pure Node.js (>= 18), works on Windows (PowerShell 5.1+ / CMD), macOS, and Linux.
+- **Zero Dependencies & Cross-Platform**: Pure Node.js (>= 18), works on Windows (PowerShell 5.1+ / CMD), macOS, and Linux (CI runs all three).
 - **Config-Driven Profiles (`personal` / `work`)**: Decouples portable skills from machine-local CLIs, endpoints, and API keys (`~/.config/ai-team-kit/config.json`).
-- **Enterprise Compliance Guardrails (`.ai-team.json`)**: Hard-blocks unapproved or external providers (`exit 43`, `[POLICY_BLOCKED]`) *before* any CLI spawn or HTTP call.
+- **Enterprise Compliance Guardrails (`.ai-team.json`)**: Hard-blocks unapproved or external providers (`exit 43`, `[POLICY_BLOCKED]`) *before* any CLI spawn or HTTP call. Strict schema — typos fail closed.
+- **Cross-Vendor Review, Enforced**: Installed skills tell the CLI which runtime is the host, so `run-cli review` automatically picks a reviewer from a different vendor (never Claude reviewing Claude).
 - **Token & Latency Optimizations**:
-  - OpenAI-compatible `batch` mode with `--context-file` pinned to the `system` prefix to maximize **Prefix Caching** (e.g. DeepSeek Context Cache).
-  - Scoped `review --path` for **cross-vendor review** (never self-review), automatic lockfile/minified bundle exclusion, and read-only `--max-turns` caps.
+  - OpenAI-compatible `batch` mode with `--context-file` pinned to the `system` prefix to maximize **Prefix Caching** (e.g. DeepSeek Context Cache), with a one-request warm-up before fan-out.
+  - Scoped `review --path`, automatic lockfile/minified bundle exclusion, a 256 KB diff cap, and read-only `--max-turns` caps.
   - Fast Windows User environment variable lookup via `reg.exe` (~15ms vs ~400ms PowerShell startup).
-- **Tier-Matched Quota Fallback (`exit 42`)**: Distinguishes rate/quota/balance limits (`429`/`402`) from transient `5xx` errors (auto-retried) and aborts immediately without burning retries.
+- **Tier-Matched Quota Fallback (`exit 42`)**: Transient `429` rate limits are retried (honoring `Retry-After`), `5xx` errors are retried once, and hard quota/balance errors (`402`, `insufficient_quota`) abort immediately. Interrupted batches resume with `--skip-existing`.
 
 ## Quick Start
 
@@ -27,7 +28,21 @@ cd ai-team-kit
 node bin/cli.cjs install
 ```
 
-This auto-detects installed agent runtimes on your machine (Antigravity, Claude Code, Codex, Cursor, OpenCode, Windsurf, Cline, Copilot, plus `~/.agents/skills`) and installs the three portable skills (`ai-team`, `cli-worker`, `api-worker`), initializing `~/.config/ai-team-kit/config.json` if not present.
+This auto-detects installed agent runtimes (Antigravity, Claude Code, Cursor, OpenCode, Windsurf, Cline, Copilot, plus `~/.agents/skills`), copies a stable runtime to `~/.config/ai-team-kit/runtime/`, installs the three skills (`ai-team`, `cli-worker`, `api-worker`), and initializes `~/.config/ai-team-kit/config.json` if not present.
+
+| Runtime | Skills directory | Notes |
+| :--- | :--- | :--- |
+| Agent Skills standard | `~/.agents/skills` | Always installed. **Codex reads this directory.** |
+| Antigravity | `~/.gemini/config/skills` | |
+| Claude Code | `~/.claude/skills` | |
+| Codex (legacy dir) | `~/.codex/skills` | Opt-in only (`--targets codex`) to avoid duplicate skills. |
+| Cursor | `~/.cursor/skills` | |
+| OpenCode | `~/.config/opencode/skills` | |
+| Windsurf | `~/.codeium/windsurf/skills` | |
+| Cline | `~/.cline/skills` | |
+| GitHub Copilot | `~/.copilot/skills` | |
+
+Remove everything again with `node bin/cli.cjs uninstall` (only directories installed by ai-team-kit are touched; add `--remove-config` to also delete your config).
 
 ## Common Commands
 
@@ -40,7 +55,7 @@ node bin/cli.cjs profile list
 node bin/cli.cjs profile use work
 node bin/cli.cjs profile use work-copilot
 
-# Inspect active project compliance policy (.ai-team.json)
+# Inspect every compliance policy (.ai-team.json) that applies to a directory
 node bin/cli.cjs policy --cwd /path/to/repo
 
 # Test configured CLI worker & API worker
@@ -48,19 +63,62 @@ node bin/cli.cjs run-cli status
 node bin/cli.cjs run-api status
 ```
 
+> **Host agent timeouts:** `run-cli delegate` can run up to 10 minutes and `review`/`ask` up to 5. Many agents' shell tools time out after ~2 minutes — the bundled skills instruct the agent to raise the timeout or run in the background.
+
+## Cross-Vendor Review
+
+Each installed copy of the skills calls the CLI as `node ".../cli.cjs" --host <runtime>` (e.g. `--host claude` under `~/.claude/skills`). When the host's vendor is known (Claude Code → Anthropic, Codex → OpenAI, Antigravity → Google) and the default reviewer is from the same vendor, `run-cli review` switches to the first `cliProviders` entry from another vendor and prints `[CROSS_VENDOR]`. If none is configured it prints `[SELF_REVIEW_WARNING]` and continues.
+
+A provider's vendor is its `vendor` field, otherwise inferred from its model (needed for multi-model CLIs such as Copilot: `claude-*` → anthropic, `gpt-*`/`o*` → openai, `gemini-*` → google), otherwise from its `kind`. You can also set the host manually with `--host <runtime>` or `AI_TEAM_HOST`.
+
 ## Project-Level Compliance Guardrail (`.ai-team.json`)
 
-Place a `.ai-team.json` file at your company repository root to enforce hard provider boundaries:
+Place a `.ai-team.json` file at your company repository root — or once in a parent folder such as `~/work/` to cover every repository below it:
 
 ```json
 {
   "allowExternalApi": false,
   "blockedProviders": ["deepseek"],
-  "allowedProviders": ["company-proxy", "ollama"]
+  "allowedProviders": ["company-proxy", "ollama"],
+  "allowedHosts": ["llm-proxy.internal.example", "127.0.0.1:11434"]
 }
 ```
 
-Any attempt by an agent to invoke a blocked or external provider inside that repository will immediately exit with code `43` (`[POLICY_BLOCKED]`).
+| Key | Type | Meaning |
+| :--- | :--- | :--- |
+| `allowExternalApi` | boolean | `false` blocks every provider that is `external: true` or whose URL is not localhost / in `allowedHosts`. |
+| `blockedProviders` | string[] | Provider names that are always blocked. |
+| `allowedProviders` | string[] | If present, only these provider names may run (CLI and API). |
+| `allowedHosts` | string[] | If present, API base URLs must match: `host` (any port) or `host:port` (exact). |
+| `root` | boolean | `true` stops the upward search, so parent-folder policies no longer apply. |
+
+How it is enforced:
+- **Every** `.ai-team.json` from the working directory (and from every `--file` / `--context-file` / `--prompt-file`) up to the filesystem root is applied; all of them must allow the call. A linked `git worktree` also inherits the policies of its main checkout, so an uncommitted policy cannot be escaped by creating a worktree.
+- **Fail closed**: invalid JSON, unknown keys (e.g. a `blockedProvider` typo) or wrong types (e.g. `"false"` as a string) block every call. Keys starting with `$` / `_` and `description` are allowed for comments.
+- `--base-url` overrides are rejected while any policy is active.
+
+Any blocked call exits with code `43` (`[POLICY_BLOCKED]`).
+
+> **It is a seatbelt, not a lock.** The policy stops the kit's own workers and tells agents to respect the block, but it cannot stop an agent (or a human) that pastes file contents into a prompt or calls an API with `curl`. Pair it with network-level controls if you need a hard security boundary.
+
+## Exit Codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `0` | Success |
+| `1` | Error (for `batch`: at least one file failed) |
+| `2` | Usage / configuration error (incl. oversized review diff) |
+| `42` | `[QUOTA_EXCEEDED]` — quota, balance, or a rate limit that survived retries |
+| `43` | `[POLICY_BLOCKED]` — refused by `.ai-team.json` |
+| `124` | CLI worker timed out (raise with `--timeout-ms` or provider `timeoutMs`) |
+
+## Development
+
+```bash
+npm test
+```
+
+Tests use only `node:test` and a local mock OpenAI-compatible HTTP server — no network, no API keys.
 
 ## License
 

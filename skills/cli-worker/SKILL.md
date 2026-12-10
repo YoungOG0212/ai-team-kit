@@ -1,14 +1,18 @@
 ---
 name: cli-worker
 description: >-
-  Invoke a configured headless CLI coding agent (e.g. Claude Code, Codex) for
-  scoped code review, read-only architecture/debugging consultation, or scoped
-  task delegation via `ai-team-kit run-cli`.
+  Run another headless CLI coding agent (Claude Code, Codex, GitHub Copilot
+  CLI) through `ai-team-kit run-cli` for a cross-vendor code review of your
+  diff, a read-only second opinion on architecture or a bug, or a scoped
+  delegated task. Use when the user asks for a review / second opinion from
+  another AI, or when handing a well-scoped UI or logic task to another agent.
 ---
 
-# Portable CLI Worker Skill
+# CLI Worker
 
-Invoke configured headless CLI agents (`claude`, `codex`, etc.) through `{{AI_TEAM_CLI}} run-cli` with automatic compliance checks (exit `43`), quota detection (exit `42`), lockfile filtering, and Windows UTF-8 safety.
+Invoke configured headless CLI agents (`claude`, `codex`, `copilot`, …) through `{{AI_TEAM_CLI}} run-cli`, with compliance checks (exit `43`), quota detection (exit `42`), lockfile filtering, and Windows UTF-8 safety.
+
+> **Timeouts:** `review`/`ask` can take up to 5 min and `delegate` up to 10 min. Set your shell tool timeout to ≥ 600000 ms (or run in the background) before calling. Exit `124` = the worker timed out: split the task or pass `--timeout-ms <ms>`.
 
 ## Modes
 
@@ -18,22 +22,27 @@ Invoke configured headless CLI agents (`claude`, `codex`, etc.) through `{{AI_TE
 ```
 
 ### 2. Scoped Cross-Vendor Code Review (`review`)
-Automatically excludes lockfiles and minified bundles. Use `--path` so the CLI worker only reviews files it did not write.
+Reviews staged + unstaged + untracked changes (or `--ref <git_ref>`), excluding lockfiles, minified bundles and source maps. Use `--path` so the reviewer only sees files it did not write. A reviewer from a different vendor than you is picked automatically.
 ```bash
 {{AI_TEAM_CLI}} run-cli review --cwd "<project_path>" --path "src/api" --focus "Check edge cases and error handling"
 ```
-Optional flags: `--provider <name>`, `--profile <name>`, `--ref <git_ref>`, `--max-turns <n>` (default `3`), `--model <model>`, `--out <file>`.
+Optional flags: `--provider <name>`, `--profile <name>`, `--ref <git_ref>`, `--max-turns <n>` (default: provider `defaultReviewMaxTurns`, else `6`), `--model <model>`, `--out <file>`, `--timeout-ms <ms>`, `--max-diff-bytes <n>` (default 256 KB, `0` = unlimited).
+
+If the diff is too large (exit `2`), narrow it with more specific `--path` values instead of raising the limit.
 
 ### 3. Read-Only Consultation (`ask`)
 State symptoms and file paths only (omit your hypothesis).
 ```bash
 {{AI_TEAM_CLI}} run-cli ask --cwd "<project_path>" --prompt-file ".ai/ask.txt" --out ".ai/answer.md"
 ```
-Optional flags: `--prompt "<text>"`, `--max-turns <n>` (default `6`), `--provider <name>`, `--model <model>`.
+Optional flags: `--prompt "<text>"`, `--max-turns <n>` (default `6`), `--provider <name>`, `--model <model>`, `--timeout-ms <ms>`.
 
 ### 4. Scoped Delegation (`delegate`)
-Always list exact allowed files and acceptance criteria in the prompt. Never edit the same files concurrently from the host agent.
+Always list exact allowed files and acceptance criteria in the prompt. Never edit the same files concurrently yourself.
 ```bash
 {{AI_TEAM_CLI}} run-cli delegate --cwd "<project_path>" --prompt-file ".ai/task.txt" --max-turns 15
 ```
-After completion, check `git status` and revert any out-of-scope file modifications.
+After completion, check `git status`, revert any out-of-scope file modifications, and run the tests yourself.
+
+## Exit codes
+`0` ok · `1` error · `2` usage/config error (incl. oversized diff) · `42` `[QUOTA_EXCEEDED]` · `43` `[POLICY_BLOCKED]` (do not bypass) · `124` timeout

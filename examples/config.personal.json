@@ -9,6 +9,7 @@
         "claude": {
           "kind": "claude",
           "command": "claude",
+          "vendor": "anthropic",
           "external": true,
           "defaultReviewMaxTurns": 3,
           "defaultAskMaxTurns": 6,
@@ -17,6 +18,7 @@
         "codex": {
           "kind": "codex",
           "command": "codex",
+          "vendor": "openai",
           "external": true
         }
       },
