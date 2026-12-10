@@ -93,19 +93,23 @@ Place a `.ai-team.json` file at your company repository root — or once in a pa
 | Key | Type | Meaning |
 | :--- | :--- | :--- |
 | `allowExternalApi` | boolean | `false` blocks every provider that is `external: true` or whose URL is not localhost / in `allowedHosts`. CLI providers (Claude Code / Codex / Copilot) are always treated as external: `"external": false` in the config is ignored for them. |
-| `blockedProviders` | string[] | Provider names that are always blocked. |
-| `allowedProviders` | string[] | If present, only these provider names may run (CLI and API). |
+| `blockedProviders` | string[] | Providers that are always blocked. API providers match by name; CLI providers match by name **or** `kind` (`claude` / `codex` / `copilot`), so a renamed CLI provider is still blocked. |
+| `allowedProviders` | string[] | If present, only these providers may run. API providers match by name; CLI providers match by `kind` only (list `copilot` to allow `copilot-coder`, `copilot-reviewer`, …), so a CLI cannot borrow an allowed name. |
 | `allowedHosts` | string[] | If present, API base URLs must match: `host` (any port) or `host:port` (exact). |
 | `root` | boolean | `true` stops the upward search, so parent-folder policies no longer apply. |
 
 How it is enforced:
 - **Every** `.ai-team.json` from the working directory (and from every `--file` / `--context-file` / `--prompt-file`) up to the filesystem root is applied; all of them must allow the call. A linked `git worktree` also inherits the policies of its main checkout, so an uncommitted policy cannot be escaped by creating a worktree.
+- **Subfolders too, for CLI workers**: a CLI agent can read everything under its working directory, so `run-cli` also applies every `.ai-team.json` in subfolders of `--cwd` (committed or untracked, not git-ignored; inside a git repo only), plus the policies around each `review --path`. `run-api` sends only the files you name, so a subfolder policy applies to it when a `--file` / `--context-file` is inside that folder. `ai-team-kit policy --cwd <dir>` lists both kinds.
+- **CLI identity**: a CLI provider whose `command` is a different known CLI than its `kind` (e.g. `kind: "codex"`, `command: "claude"`) is refused.
 - **Fail closed**: invalid JSON, unknown keys (e.g. a `blockedProvider` typo) or wrong types (e.g. `"false"` as a string) block every call. Keys starting with `$` / `_` and `description` are allowed for comments.
 - `--base-url` overrides are rejected while any policy is active.
 
 Any blocked call exits with code `43` (`[POLICY_BLOCKED]`).
 
-> **Profiles are not policies:** Switching to `work` or `work-copilot` only changes default providers (for example, `work` still includes the external `claude` CLI by default). To enforce hard blocking on company repositories, always pair it with `.ai-team.json`. Note also that `allowExternalApi: false` always blocks CLI providers even if they appear in `allowedProviders` — if a repo permits a specific external CLI, use `allowExternalApi: true` together with `allowedProviders`.
+> **Profiles are not policies:** Switching to `work` or `work-copilot` only changes default providers (for example, `work` still includes the external `claude` CLI by default). To enforce hard blocking on company repositories, always pair it with `.ai-team.json`. Note also that `allowExternalApi: false` always blocks CLI providers even if they appear in `allowedProviders` — if a repo permits a specific external CLI, use `allowExternalApi: true` together with `allowedProviders` listing its kind (e.g. `["copilot", "company-proxy"]`).
+
+> **API provider names are labels.** `allowedProviders` / `blockedProviders` match an API provider by the name in the user's config, which the user can change. To pin *where* data may go, set `allowedHosts` (or `allowExternalApi: false`): those check the actual URL.
 
 > **It is a seatbelt, not a lock.** The policy stops the kit's own workers and tells agents to respect the block, but it cannot stop an agent (or a human) that pastes file contents into a prompt or calls an API with `curl`. Pair it with network-level controls if you need a hard security boundary.
 

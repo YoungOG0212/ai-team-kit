@@ -111,19 +111,23 @@ Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推�
 | 欄位 | 型別 | 說明 |
 | :--- | :--- | :--- |
 | `allowExternalApi` | boolean | 設為 `false` 時，阻擋所有 `external: true` 或網址非本機 / 不在 `allowedHosts` 的 Provider。CLI Provider（Claude Code / Codex / Copilot）一律視為外部服務，設定檔裡的 `"external": false` 對它們無效。 |
-| `blockedProviders` | string[] | 永遠封鎖的 Provider 名稱清單。 |
-| `allowedProviders` | string[] | 若有設定，只允許名單內的 Provider 執行（同時涵蓋 CLI 與 API）。 |
+| `blockedProviders` | string[] | 永遠封鎖的 Provider。API Provider 比對名稱；CLI Provider 比對名稱**或** `kind`（`claude` / `codex` / `copilot`），所以 CLI Provider 改名後一樣會被擋下。 |
+| `allowedProviders` | string[] | 若有設定，只允許名單內的 Provider 執行。API Provider 比對名稱；CLI Provider 只比對 `kind`（列出 `copilot` 即允許 `copilot-coder`、`copilot-reviewer` 等），CLI 無法冒用名單上的名稱。 |
 | `allowedHosts` | string[] | 若有設定，API Base URL 必須符合名單：可寫 `host`（不限 port）或 `host:port`（精確比對）。 |
 | `root` | boolean | 設為 `true` 時停止繼續往上層目錄搜尋，不再套用父層資料夾的政策。 |
 
 強制執行機制：
 - **逐層疊加檢查**：從工作目錄（以及每一個 `--file` / `--context-file` / `--prompt-file` 所在目錄）一路往上到檔案系統根目錄，**每一份** `.ai-team.json` 都必須放行才能執行；透過 `git worktree` 建立的分身目錄也會繼承主 checkout 裡（即使未 commit）的政策。
+- **CLI worker 連子資料夾一起檢查**：CLI Agent 能讀取工作目錄底下的所有檔案，所以 `run-cli` 也會套用 `--cwd` 底下每個子資料夾裡的 `.ai-team.json`（已 commit 或未追蹤皆可，但不含被 git 忽略的檔案；僅限 git repo 內），以及每個 `review --path` 所在位置的政策。`run-api` 只會送出你指定的檔案，所以當 `--file` / `--context-file` 位於某個子資料夾時，才會套用該資料夾的政策。可用 `ai-team-kit policy --cwd <dir>` 查看這兩類政策。
+- **CLI 身分檢查**：CLI Provider 的 `command` 若是另一個已知 CLI、與 `kind` 不符（例如 `kind: "codex"` 但 `command: "claude"`），一律拒絕執行。
 - **Fail-Closed 預設封鎖**：JSON 語法錯誤、拼錯的未知欄位（如 `blockedProvider`）或型別錯誤（如 `"false"` 字串）一律直接封鎖所有呼叫。以 `$` / `_` 開頭的欄位與 `description` 可作為註解保留。
 - 當任何政策生效時，一律禁止使用 `--base-url` 覆蓋目標網址。
 
 任何被政策攔截的呼叫都會立刻結束並回傳退出碼 **`43`（`[POLICY_BLOCKED]`）**。
 
-> **Profile 不等於合規政策**：切換到 `work` 或 `work-copilot` 只會改變預設 Provider（例如 `work` 預設仍包含外部 CLI `claude`），不會自動封鎖外送。若要在公司專案啟用硬性阻擋，務必搭配 `.ai-team.json`。另請注意：`allowExternalApi: false` 一律阻擋所有 CLI Provider，即使列在 `allowedProviders` 也不會放行；若專案允許特定外部 CLI，請設 `allowExternalApi: true` 並搭配 `allowedProviders` 白名單。
+> **Profile 不等於合規政策**：切換到 `work` 或 `work-copilot` 只會改變預設 Provider（例如 `work` 預設仍包含外部 CLI `claude`），不會自動封鎖外送。若要在公司專案啟用硬性阻擋，務必搭配 `.ai-team.json`。另請注意：`allowExternalApi: false` 一律阻擋所有 CLI Provider，即使列在 `allowedProviders` 也不會放行；若專案允許特定外部 CLI，請設 `allowExternalApi: true`，並在 `allowedProviders` 列出它的 kind（例如 `["copilot", "company-proxy"]`）。
+
+> **API Provider 名稱只是標籤**：`allowedProviders` / `blockedProviders` 比對的是使用者設定檔裡的 API Provider 名稱，使用者可以自行修改。若要限制資料能送到**哪裡**，請設定 `allowedHosts`（或 `allowExternalApi: false`），這兩項檢查的是實際網址。
 
 > **這是安全帶，不是物理鎖。** 此政策能硬性攔截 `ai-team-kit` 自身的所有 Worker 並約束 Agent 遵守規範，但無法防止人為或 Agent 直接把檔案貼進對話框或用 `curl` 外送。如需最高等級隔離，請搭配公司網路層防火牆使用。
 

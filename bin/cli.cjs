@@ -2,7 +2,8 @@
 'use strict';
 
 const { loadConfig, saveConfig, buildDefaultConfig, getActiveProfile } = require('../lib/config.cjs');
-const { findProjectPolicies } = require('../lib/policy.cjs');
+const path = require('path');
+const { findProjectPolicies, findNestedPolicyFiles } = require('../lib/policy.cjs');
 const { runCliMain } = require('../lib/run-cli.cjs');
 const { runApiMain } = require('../lib/run-api.cjs');
 const { installKit, uninstallKit, detectEnvironment } = require('../lib/installer.cjs');
@@ -132,21 +133,34 @@ async function main() {
     const cwdIdx = argv.indexOf('--cwd');
     const cwd = cwdIdx !== -1 && argv[cwdIdx + 1] ? argv[cwdIdx + 1] : process.cwd();
     const policies = findProjectPolicies(cwd);
-    if (!policies.length) {
+    const nested = findNestedPolicyFiles(cwd)
+      .map((p) => findProjectPolicies(path.dirname(p))[0])
+      .filter(Boolean);
+    if (!policies.length && !nested.length) {
       console.log(`No .ai-team.json policy found for ${cwd} (all configured providers allowed).`);
       process.exitCode = 0;
       return;
     }
     let broken = false;
-    console.log(`${policies.length} policy file(s) apply to ${cwd} (all are enforced; nearest first):`);
-    for (const found of policies) {
+    const printPolicy = (found) => {
       if (found.parseError) {
         broken = true;
         console.error(`[POLICY_BLOCKED] Malformed policy file ${found.path}: ${found.parseError}`);
-        continue;
+        return;
       }
       console.log(`\n# ${found.path}`);
       console.log(JSON.stringify(found.policy, null, 2));
+    };
+    if (policies.length) {
+      console.log(`${policies.length} policy file(s) apply to ${cwd} (all are enforced; nearest first):`);
+      policies.forEach(printPolicy);
+    }
+    if (nested.length) {
+      console.log(
+        `\n${nested.length} policy file(s) in subfolders of ${cwd} (also enforced for run-cli, ` +
+          'and for run-api when a --file / --context-file is inside that folder):'
+      );
+      nested.forEach(printPolicy);
     }
     process.exitCode = broken ? 43 : 0;
     return;
