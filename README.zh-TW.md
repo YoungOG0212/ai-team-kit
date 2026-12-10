@@ -133,6 +133,10 @@ node bin/cli.cjs runs
 
 # 禁止 Claude Code worker 自己再開子代理
 node bin/cli.cjs run-cli ask --no-subagents --prompt "..."
+
+# 在同一個 session 追問上一位審查者，並列出可以接續的 session
+node bin/cli.cjs run-cli ask --resume last --prompt "第 2 點再解釋一下。"
+node bin/cli.cjs sessions
 ```
 
 > **子代理**：Claude Code worker 可能會自己再開子代理，花更多 token，也更難追查它做了什麼。加上 `--no-subagents`，或在 `config.json` 該供應商設定 `"allowSubagents": false`，就會禁用 Claude 的子代理工具（`Task` / `Agent`）。Codex 和 Copilot 沒有對應的開關：工具會印出 `[SUBAGENT_WARN]`，照原樣執行。
@@ -145,9 +149,18 @@ node bin/cli.cjs run-cli ask --no-subagents --prompt "..."
 
 每次 `run-cli` / `run-api` 都會在 `~/.config/ai-team-kit/runs.jsonl` 加一行：時間、指令、供應商、模型、結束代碼、耗時、token 用量和專案資料夾名稱。提示詞、檔案內容和回答**一律不記**。用 `node bin/cli.cjs runs` 看最近幾次（`--limit <n>` 預設 20，設 `0` 會列出目前檔案裡的全部紀錄；可加 `--json`）。檔案超過 5 MB 會自動換新檔。要關掉紀錄，在 `config.json` 最外層設 `"logRuns": false`，或設環境變數 `AI_TEAM_NO_LOG=1`。
 
+## 接續同一個 worker 對話（`--resume`）
+
+用 **Claude Code** 或 **Copilot** 當 worker 時，每次 `review` / `ask` / `delegate` 都會由工具指定一個 session id，印出 `[SESSION] <id>`（`--json` 輸出裡是 `sessionId`），並記在 `~/.config/ai-team-kit/sessions.jsonl`（只記 id、供應商、資料夾和時間，不記提示詞和回答，保留最近 200 筆）。之後用 `run-cli ask --resume <id|last>` 或 `run-cli delegate --resume <id|last>` 接回去：worker 還記得 diff 和它自己的審查結果，追問時只需要送出新問題。
+
+- `last` 是目前資料夾（或 `--cwd`）裡最新的 session；也可以給 id 的前 8 碼以上。用 `ai-team-kit sessions` 列出全部。
+- 會沿用該 session 的供應商和資料夾。指定不同的 `--provider` 或 `--cwd` 會被拒絕（exit `2`），因為 Claude Code 是依資料夾保存 session 的。
+- 權限是每次執行各自決定：`ask --resume` 是唯讀，`delegate --resume` 可以寫檔，`--scope` 照常檢查；每次執行也都會檢查 `.ai-team.json`。
+- `review` 一律開新的 session。Codex worker 暫時不能接續（參數還沒實際驗證過），對它用 `--resume` 會 exit `2`。
+
 ## 異廠交叉審查（Cross-Vendor Review）
 
-安裝到各個 Agent 的 Skill 都會在呼叫指令中帶入 `--host <runtime>`（例如 `~/.claude/skills` 內嵌 `--host claude`）。當主控廠牌已知（Claude Code → Anthropic、Codex → OpenAI、Antigravity → Google）且預設審查者屬於同一廠牌時，`run-cli review` 會自動切換為設定檔裡第一個不同廠牌的 `cliProviders` 並印出 `[CROSS_VENDOR]`；若找不到任何不同廠牌的可用工具，則會印出 `[SELF_REVIEW_WARNING]` 提醒後繼續執行。
+安裝到各個 Agent 的 Skill 都會在呼叫指令中帶入 `--host <runtime>`（例如 `~/.claude/skills` 內嵌 `--host claude`）。當主控廠牌已知（Claude Code → Anthropic、Codex → OpenAI、Antigravity → Google）且預設審查者屬於同一廠牌時，`run-cli review` 會自動切換為設定檔裡第一個**已安裝**的不同廠牌 `cliProviders` 並印出 `[CROSS_VENDOR]`；若找不到任何已設定且已安裝的不同廠牌工具，則會印出 `[SELF_REVIEW_WARNING]`（並列出有設定但沒安裝的 CLI，例如 `codex`），然後用預設審查者繼續執行。`doctor` 也會對有設定但沒安裝的 CLI 發出警告。
 
 Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推斷（支援像 Copilot 這樣單一 CLI 切換多廠模型的工具：`claude-*` → anthropic、`gpt-*`/`o*` → openai、`gemini-*` → google），最後依 `kind` 推斷。也可以透過 `--host <runtime>` 或環境變數 `AI_TEAM_HOST` 手動指定。
 

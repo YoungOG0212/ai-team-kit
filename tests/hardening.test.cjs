@@ -326,9 +326,23 @@ test('run-cli: review never silently self-reviews (vendor-aware provider selecti
   const personal = cfg.profiles.personal;
 
   // Host = Claude Code -> default reviewer "claude" is swapped for codex
-  const sel = selectCliProvider(personal, { mode: 'review', explicitProvider: '', model: '', hostVendor: 'anthropic' });
+  const installed = () => true;
+  const sel = selectCliProvider(personal, {
+    mode: 'review',
+    explicitProvider: '',
+    model: '',
+    hostVendor: 'anthropic',
+    isInstalled: installed,
+  });
   assert.equal(sel.name, 'codex');
   assert.equal(sel.switchedFrom, 'claude');
+
+  // ...but only when codex is installed: otherwise keep claude and say why (never "not found in PATH")
+  const noCodex = selectCliProvider(personal, { mode: 'review', hostVendor: 'anthropic', isInstalled: (c, n) => n !== 'codex' });
+  assert.equal(noCodex.name, 'claude');
+  assert.equal(noCodex.switchedFrom, '');
+  assert.match(noCodex.warning, /SELF_REVIEW_WARNING/);
+  assert.match(noCodex.warning, /configured but not installed: codex/);
 
   // Host = Codex -> claude is fine
   assert.equal(selectCliProvider(personal, { mode: 'review', hostVendor: 'openai' }).name, 'claude');
@@ -346,7 +360,7 @@ test('run-cli: review never silently self-reviews (vendor-aware provider selecti
   assert.match(selectCliProvider(cfg.profiles.work, { mode: 'review', hostVendor: 'anthropic' }).warning, /SELF_REVIEW/);
 
   // Copilot is multi-model: vendor comes from the model
-  const cop = selectCliProvider(cfg.profiles['work-copilot'], { mode: 'review', hostVendor: 'anthropic' });
+  const cop = selectCliProvider(cfg.profiles['work-copilot'], { mode: 'review', hostVendor: 'anthropic', isInstalled: installed });
   assert.equal(cop.name, 'copilot-reviewer');
   assert.equal(getProviderVendor({ kind: 'copilot' }, 'claude-sonnet-4.5'), 'anthropic');
   assert.equal(inferVendorFromModel('gpt-5'), 'openai');
@@ -712,5 +726,35 @@ test('policy: a truncated folder scan warns instead of passing silently', () => 
     assert.deepEqual(quiet, [], 'no warning when the scan finishes');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('doctor: warns about every configured CLI provider that is not installed, not only the default', () => {
+  const cfgDir = tmpDir('ai-team-doctor-missing-');
+  try {
+    fs.writeFileSync(
+      path.join(cfgDir, 'config.json'),
+      JSON.stringify({
+        activeProfile: 'p',
+        profiles: {
+          p: {
+            defaultCliProvider: 'here',
+            defaultApiProvider: 'none',
+            cliProviders: {
+              here: { kind: 'claude', command: process.execPath },
+              gone: { kind: 'codex', command: 'ai-team-kit-no-such-cli' },
+            },
+            apiProviders: {},
+          },
+        },
+      })
+    );
+    const { runDoctor } = require('../lib/doctor.cjs');
+    const report = withEnv({ AI_TEAM_CONFIG_DIR: cfgDir }, () => runDoctor({ cwd: cfgDir }));
+    const missing = report.warnings.filter((w) => /is configured but .* was not found in PATH/.test(w));
+    assert.equal(missing.length, 1);
+    assert.match(missing[0], /CLI provider "gone"/);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
   }
 });

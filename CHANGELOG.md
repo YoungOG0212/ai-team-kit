@@ -2,6 +2,17 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [2.1.0] - 2026-12-11
+
+### Added
+- **Follow-up in the same worker session (`--resume`)**: `run-cli review` / `ask` / `delegate` on Claude Code and Copilot workers now start a session with an id the kit picks (`--session-id`), print `[SESSION] <id>` (`sessionId` / `resumed` in `--json`) and remember it in `sessions.jsonl` (no prompts or answers, last 200 kept). `run-cli ask|delegate --resume <id|last>` continues that session, so a follow-up does not resend the diff. The session's provider and folder are reused; a different `--provider` / `--cwd` is refused. Verified against Claude Code 2.1.341 and Copilot CLI 1.0.107. Codex is not supported yet.
+- **`ai-team-kit sessions`** lists resumable worker sessions (`--limit`, `--json`).
+- The run log records the session id of each worker run.
+
+### Fixed
+- **`run-cli review` from a Claude Code host failed when Codex was not installed**: the default `personal` profile lists `codex` as a reviewer, so a Claude Code host switched to it and stopped with "not found in PATH". The cross-vendor switch now only picks reviewers whose CLI is installed; when none is, it keeps the default reviewer and prints `[SELF_REVIEW_WARNING]` naming the configured but missing CLIs. An explicit `--provider` that is not installed still exits `2`.
+- **`doctor`** now warns about every CLI provider in the active profile whose executable is missing, not only the default one.
+
 ## [2.0.0] - 2026-12-11
 
 This is the major release that should have carried the `eval` removal: 1.4.1 removed a command, which semver treats as a breaking change. If you are on 1.4.1, nothing else breaks when you upgrade.
