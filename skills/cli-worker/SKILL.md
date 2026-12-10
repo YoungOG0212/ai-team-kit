@@ -38,11 +38,11 @@ State symptoms and file paths only (omit your hypothesis).
 Optional flags: `--prompt "<text>"`, `--max-turns <n>` (default `6`), `--provider <name>`, `--model <model>`, `--timeout-ms <ms>`.
 
 ### 4. Scoped Delegation (`delegate`)
-Always list exact allowed files and acceptance criteria in the prompt. Never edit the same files concurrently yourself.
+Always list exact allowed files and acceptance criteria in the prompt, and pass `--scope <path>` (repeatable; add `--revert-out-of-scope` to auto-revert unintended edits) so the script verifies boundaries automatically. Never edit the same files concurrently yourself.
 ```bash
-{{AI_TEAM_CLI}} run-cli delegate --cwd "<project_path>" --prompt-file ".ai/task.txt" --max-turns 15
+{{AI_TEAM_CLI}} run-cli delegate --cwd "<project_path>" --prompt-file ".ai/task.txt" --scope "src/components" --max-turns 15
 ```
-After completion, check `git status`, revert any out-of-scope file modifications, and run the tests yourself.
+After completion, check `git status` (if `--scope` was omitted) and run the tests yourself.
 
 ## Exit codes
-`0` ok · `1` error · `2` usage/config error (incl. oversized diff) · `42` `[QUOTA_EXCEEDED]` · `43` `[POLICY_BLOCKED]` (do not bypass) · `124` timeout
+`0` ok · `1` error · `2` usage/config error (incl. oversized diff) · `42` `[QUOTA_EXCEEDED]` · `43` `[POLICY_BLOCKED]` (do not bypass) · `44` `[SCOPE_VIOLATION]` · `124` timeout

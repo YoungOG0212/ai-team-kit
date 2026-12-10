@@ -7,6 +7,7 @@ const { findProjectPolicies, findNestedPolicyFiles } = require('../lib/policy.cj
 const { runCliMain } = require('../lib/run-cli.cjs');
 const { runApiMain } = require('../lib/run-api.cjs');
 const { installKit, uninstallKit, detectEnvironment } = require('../lib/installer.cjs');
+const { runDoctor, formatDoctorReport } = require('../lib/doctor.cjs');
 
 function printHelp() {
   console.log(`ai-team-kit — Portable multi-AI collaboration kit
@@ -16,19 +17,30 @@ Usage:
   ai-team-kit install [--targets agents,antigravity,claude,codex,cursor,...] [--dry-run]
   ai-team-kit uninstall [--dry-run] [--remove-config]
   ai-team-kit init                      Initialize local ~/.config/ai-team-kit/config.json
+  ai-team-kit doctor [--cwd <dir>] [--profile <name>] [--json]
+                                        Run full environment, skills, runtime, and policy health check
   ai-team-kit profile [list|use <name>] Show or switch active profile (e.g. personal / work)
-  ai-team-kit policy [--cwd <dir>]      Inspect every .ai-team.json policy that applies to <dir>
-  ai-team-kit status [--profile <name>] Show detected CLIs, env vars, and active profile
-  ai-team-kit run-cli <status|review|ask|delegate> [flags...]
-  ai-team-kit run-api <status|chat|reason|batch> [flags...]
+  ai-team-kit policy [--cwd <dir>] [--json]
+                                        Inspect every .ai-team.json policy that applies to <dir>
+  ai-team-kit status [--profile <name>] [--json]
+                                        Show detected CLIs, env vars, and active profile
+  ai-team-kit run-cli <status|review|ask|delegate> [--scope <path>] [--revert-out-of-scope] [--json] [flags...]
+  ai-team-kit run-api <status|chat|reason|batch> [--json] [flags...]
 
 Global:
   --host <runtime>   Host agent runtime (claude, codex, antigravity, ...). Installed skills pass this
                      automatically so \`run-cli review\` never picks a same-vendor reviewer.
                      Can also be set via AI_TEAM_HOST.
 
-Exit codes: 0 ok, 1 error, 2 usage/config error, 42 [QUOTA_EXCEEDED], 43 [POLICY_BLOCKED], 124 timeout
+Exit codes: 0 ok, 1 error, 2 usage/config error, 42 [QUOTA_EXCEEDED], 43 [POLICY_BLOCKED], 44 [SCOPE_VIOLATION], 124 timeout
 `);
+}
+
+function readFlagValue(argv, flag) {
+  const idx = argv.indexOf(flag);
+  if (idx === -1) return '';
+  const next = argv[idx + 1];
+  return next && !next.startsWith('--') ? next : '';
 }
 
 function extractGlobalFlags(rawArgv) {
@@ -69,11 +81,8 @@ async function main() {
   }
 
   if (cmd === 'install') {
-    let targets = [];
-    const tIdx = argv.indexOf('--targets');
-    if (tIdx !== -1 && argv[tIdx + 1]) {
-      targets = argv[tIdx + 1].split(',').map((s) => s.trim()).filter(Boolean);
-    }
+    const rawTargets = readFlagValue(argv, '--targets');
+    const targets = rawTargets ? rawTargets.split(',').map((s) => s.trim()).filter(Boolean) : [];
     const dryRun = argv.includes('--dry-run');
     const res = installKit({ targets, dryRun });
     console.log(`ai-team-kit ${dryRun ? '(dry-run) ' : ''}install complete`);
@@ -129,22 +138,55 @@ async function main() {
     return;
   }
 
+  if (cmd === 'doctor') {
+    const cwd = readFlagValue(argv, '--cwd') || process.cwd();
+    const overrideProfile = readFlagValue(argv, '--profile');
+    const asJson = argv.includes('--json');
+    const report = runDoctor({ cwd, overrideProfile });
+    if (asJson) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(formatDoctorReport(report));
+    }
+    process.exitCode = report.ok ? 0 : 1;
+    return;
+  }
+
   if (cmd === 'policy') {
-    const cwdIdx = argv.indexOf('--cwd');
-    const cwd = cwdIdx !== -1 && argv[cwdIdx + 1] ? argv[cwdIdx + 1] : process.cwd();
+    const cwd = readFlagValue(argv, '--cwd') || process.cwd();
+    const asJson = argv.includes('--json');
+    const scanWarnings = [];
     const policies = findProjectPolicies(cwd);
-    const nested = findNestedPolicyFiles(cwd, { warn: (m) => console.error(m) })
+    const nested = findNestedPolicyFiles(cwd, {
+      warn: (m) => {
+        scanWarnings.push(m);
+        if (!asJson) console.error(m);
+      },
+    })
       .map((p) => findProjectPolicies(path.dirname(p))[0])
       .filter(Boolean);
+    const broken = [...policies, ...nested].some((f) => Boolean(f.parseError));
+    if (asJson) {
+      console.log(
+        JSON.stringify({
+          ok: !broken,
+          exitCode: broken ? 43 : 0,
+          cwd: path.resolve(cwd),
+          ancestor: policies,
+          nested,
+          warnings: scanWarnings,
+        })
+      );
+      process.exitCode = broken ? 43 : 0;
+      return;
+    }
     if (!policies.length && !nested.length) {
       console.log(`No .ai-team.json policy found for ${cwd} (all configured providers allowed).`);
       process.exitCode = 0;
       return;
     }
-    let broken = false;
     const printPolicy = (found) => {
       if (found.parseError) {
-        broken = true;
         console.error(`[POLICY_BLOCKED] Malformed policy file ${found.path}: ${found.parseError}`);
         return;
       }
@@ -167,11 +209,29 @@ async function main() {
   }
 
   if (cmd === 'status') {
-    const profIdx = argv.indexOf('--profile');
-    const overrideProfile = profIdx !== -1 ? argv[profIdx + 1] : '';
+    const overrideProfile = readFlagValue(argv, '--profile');
+    const asJson = argv.includes('--json');
     const { config, path: cfgPath, exists } = loadConfig();
     const { name, profile } = getActiveProfile(config, overrideProfile);
     const env = detectEnvironment();
+    if (asJson) {
+      console.log(
+        JSON.stringify({
+          ok: true,
+          exitCode: 0,
+          configPath: cfgPath,
+          configExists: exists,
+          activeProfile: name,
+          host: process.env.AI_TEAM_HOST || null,
+          defaultCliProvider: profile.defaultCliProvider,
+          defaultApiProvider: profile.defaultApiProvider,
+          clis: env.clis,
+          envVars: env.envVars,
+        })
+      );
+      process.exitCode = 0;
+      return;
+    }
     console.log('Config file:', cfgPath, exists ? '(loaded)' : '(default — run `ai-team-kit init` to save)');
     console.log('Active profile:', name);
     console.log('Host runtime:', process.env.AI_TEAM_HOST || '(unknown — pass --host or set AI_TEAM_HOST)');
@@ -199,6 +259,10 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('FATAL:', err.message);
+  if (process.argv.includes('--json')) {
+    console.log(JSON.stringify({ ok: false, exitCode: 1, error: err.message }));
+  } else {
+    console.error('FATAL:', err.message);
+  }
   process.exitCode = 1;
 });
