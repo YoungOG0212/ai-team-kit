@@ -49,7 +49,7 @@ Workers are slow: `review`/`ask` can take up to 5 minutes and `delegate` up to 1
 4. **Post-run audit**: Verify outputs are non-empty, then run `git status` — revert any edits made by a read-only run (`ask`/`review`) and any out-of-scope edits made by a write run (`delegate`). Run the tests yourself; never trust a worker's claim that they pass.
 
 ## Cross-Vendor Review (Never Self-Review)
-- Code written by **you** → reviewed by the **CLI worker** (`review --path <your_paths>`). `run-cli review` knows which runtime you are and automatically picks a reviewer from a different vendor; if it prints `[SELF_REVIEW_WARNING]`, tell the user no other-vendor reviewer is configured.
+- Code written by **you** → reviewed by the **CLI worker** (`review --path <your_paths>`). When your vendor is identifiable (Antigravity, Claude Code, Codex, Gemini), `run-cli review` automatically picks a reviewer from a different vendor; if it prints `[SELF_REVIEW_WARNING]`, tell the user no other-vendor reviewer is configured. On a multi-model host (Cursor, Copilot, …) nothing is switched and no warning is printed: pass `--provider` with a reviewer whose vendor differs from the model you are running on.
 - Code written by the **CLI worker** → reviewed by **you** (optionally add API worker `reason` for tricky algorithms/state machines).
 - Tests/boilerplate written by the **API worker** → executed and verified by **you**.
 

@@ -22,7 +22,7 @@ Invoke configured headless CLI agents (`claude`, `codex`, `copilot`, …) throug
 ```
 
 ### 2. Scoped Cross-Vendor Code Review (`review`)
-Reviews staged + unstaged + untracked changes (or `--ref <git_ref>`), excluding lockfiles, minified bundles and source maps. Use `--path` so the reviewer only sees files it did not write. A reviewer from a different vendor than you is picked automatically.
+Reviews staged + unstaged + untracked changes (or `--ref <git_ref>`), excluding lockfiles, minified bundles and source maps. Use `--path` so the reviewer only sees files it did not write. When your vendor is identifiable (Antigravity, Claude Code, Codex, Gemini), a reviewer from a different vendor is picked automatically. On a multi-model host (Cursor, Copilot, …) it is not, and no warning is printed: pass `--provider` with a reviewer from a different vendor than your current model.
 ```bash
 {{AI_TEAM_CLI}} run-cli review --cwd "<project_path>" --path "src/api" --focus "Check edge cases and error handling"
 ```
