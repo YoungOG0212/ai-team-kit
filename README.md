@@ -66,6 +66,33 @@ Remove everything again with `node bin/cli.cjs uninstall` (only directories inst
 4. **Use it through your agent, not by hand.** Open Claude Code, Codex, Cursor or another runtime in a project and ask in plain words, for example *"have another AI review my diff"* or *"use the cheap API to write unit tests for src/utils"*. The installed skills pick the commands.
 5. **Company repo?** Put a `.ai-team.json` at its root (see [Project-Level Compliance Guardrail](#project-level-compliance-guardrail-ai-teamjson)) and confirm with `node bin/cli.cjs policy --cwd <repo>`.
 
+### Example Walkthrough: Cross-Vendor Review in Action
+
+Here is a real flow from this repository — Antigravity (Google) refactored `lib/run-api.cjs`, and you ask in plain English: *"Have another AI review my refactor before I merge."*
+
+1. **The host agent runs `run-cli review`** (passing `--host antigravity`, which the installer baked into the skill):
+   ```bash
+   node ~/.config/ai-team-kit/runtime/bin/cli.cjs --host antigravity run-cli review \
+     --cwd /path/to/ai-team-kit \
+     --focus "Verify behavior equivalence of the refactor"
+   ```
+2. **Claude Code (Anthropic) reviews the git diff read-only** and catches a subtle regression the author missed:
+   ```text
+   I found one real behavior change. Apart from that, the refactor behaves the same as the old code.
+
+   ## Finding
+   1. A success response with a `null` body is now treated as an empty success instead of an error.
+      (`lib/run-api.cjs`: `json.choices` became `json?.choices`.)
+      - Before: HTTP 200 with body `null` threw a TypeError so the worker reported an error.
+      - Now: it returns `{ content: '', finishReason: 'stop' }` and may write an empty `--out` file with exit 0.
+      - Minimal fix: reject non-object bodies explicitly before reading `json.choices`.
+   ```
+3. **The host agent fixes the finding, adds a regression test, and logs the run automatically.** Afterward, `ai-team-kit runs` shows the history (no prompts or code stored):
+   ```text
+   time                 command         provider  model  result  time taken
+   2026-12-10 18:11:26  run-cli review  claude    -      ok      57.7s
+   ```
+
 ## Common Commands
 
 ```bash

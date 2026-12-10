@@ -3,9 +3,27 @@
   "version": "2.0.0",
   "description": "Portable, zero-dependency multi-AI agent collaboration kit (CLI + OpenAI-compatible API workers, Prefix Cache batching, quota fallback, and project-level compliance guardrails).",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/YoungOG0212/ai-team-kit.git"
+  },
+  "homepage": "https://github.com/YoungOG0212/ai-team-kit#readme",
+  "bugs": {
+    "url": "https://github.com/YoungOG0212/ai-team-kit/issues"
+  },
   "bin": {
     "ai-team-kit": "./bin/cli.cjs"
   },
+  "files": [
+    "bin/",
+    "lib/",
+    "skills/",
+    "examples/",
+    "README.md",
+    "README.zh-TW.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
   "scripts": {
     "test": "node --test tests/kit.test.cjs tests/hardening.test.cjs tests/v130.test.cjs tests/scope-hardening.test.cjs tests/runlog.test.cjs"
   },

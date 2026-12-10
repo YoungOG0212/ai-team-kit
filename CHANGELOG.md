@@ -9,9 +9,12 @@ This is the major release that should have carried the `eval` removal: 1.4.1 rem
 ### Changed
 - **BREAKING** (shipped in 1.4.1, released properly here): `ai-team-kit eval` is gone. Running it now prints a clear "has been removed" message and exits `2` instead of `Unknown command`.
 - `ai-team-kit runs` no longer has a `tag` column and `AI_TEAM_RUN_TAG` is no longer recorded; both only existed for `eval`. A failed run now always shows `exit <code>`.
-- `run-cli` and `run-api` are split into one function per mode (`status`, `review`, `ask`/`delegate`, `chat`/`reason`, `batch`) plus a shared setup step that loads config and enforces policies. Behaviour, output and exit codes are unchanged.
+- `run-cli` and `run-api` are split into focused helpers and one function per mode (`status`, `review`, `ask`/`delegate`, `chat`/`reason`, `batch`, plus `prepareCliRun`, `finishResult`, and `callOpenAICompatible`). Behaviour, output and exit codes are unchanged.
+- `run-api` now rejects HTTP 200 responses with non-object JSON bodies (e.g. `null`) instead of returning empty output with exit `0`.
+- Added npm package metadata (`files` whitelist, `repository`, `homepage`, `bugs`) in `package.json` for clean tarball publishing.
 
 ### Documentation
+- Added a real cross-vendor review walkthrough to both English and Traditional Chinese READMEs.
 - `runs --limit 0` lists every run in the current log file (README, both languages, and `--help`).
 
 ## [1.4.1] - 2026-12-11
