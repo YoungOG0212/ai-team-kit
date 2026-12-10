@@ -2,6 +2,18 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [2.0.0] - 2026-12-11
+
+This is the major release that should have carried the `eval` removal: 1.4.1 removed a command, which semver treats as a breaking change. If you are on 1.4.1, nothing else breaks when you upgrade.
+
+### Changed
+- **BREAKING** (shipped in 1.4.1, released properly here): `ai-team-kit eval` is gone. Running it now prints a clear "has been removed" message and exits `2` instead of `Unknown command`.
+- `ai-team-kit runs` no longer has a `tag` column and `AI_TEAM_RUN_TAG` is no longer recorded; both only existed for `eval`. A failed run now always shows `exit <code>`.
+- `run-cli` and `run-api` are split into one function per mode (`status`, `review`, `ask`/`delegate`, `chat`/`reason`, `batch`) plus a shared setup step that loads config and enforces policies. Behaviour, output and exit codes are unchanged.
+
+### Documentation
+- `runs --limit 0` lists every run in the current log file (README, both languages, and `--help`).
+
 ## [1.4.1] - 2026-12-11
 
 ### Removed

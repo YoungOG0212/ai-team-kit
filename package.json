@@ -1,6 +1,6 @@
 {
   "name": "ai-team-kit",
-  "version": "1.4.1",
+  "version": "2.0.0",
   "description": "Portable, zero-dependency multi-AI agent collaboration kit (CLI + OpenAI-compatible API workers, Prefix Cache batching, quota fallback, and project-level compliance guardrails).",
   "license": "MIT",
   "bin": {

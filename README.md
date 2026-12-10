@@ -100,7 +100,7 @@ node bin/cli.cjs run-cli ask --no-subagents --prompt "..."
 
 ## Run Log
 
-Each `run-cli` / `run-api` call appends one line to `~/.config/ai-team-kit/runs.jsonl`: time, command, provider, model, exit code, duration, token usage and the project folder name. Prompts, file contents and answers are never written. View recent runs with `node bin/cli.cjs runs` (`--limit <n>`, `--json`). The file rolls over at 5 MB. Turn logging off with `"logRuns": false` at the top level of `config.json` or `AI_TEAM_NO_LOG=1`.
+Each `run-cli` / `run-api` call appends one line to `~/.config/ai-team-kit/runs.jsonl`: time, command, provider, model, exit code, duration, token usage and the project folder name. Prompts, file contents and answers are never written. View recent runs with `node bin/cli.cjs runs` (`--limit <n>`, default 20, `0` shows every run in the current file; `--json`). The file rolls over at 5 MB. Turn logging off with `"logRuns": false` at the top level of `config.json` or `AI_TEAM_NO_LOG=1`.
 
 ## Cross-Vendor Review
 

@@ -116,7 +116,7 @@ node bin/cli.cjs run-cli ask --no-subagents --prompt "..."
 
 ## 執行紀錄（Run Log）
 
-每次 `run-cli` / `run-api` 都會在 `~/.config/ai-team-kit/runs.jsonl` 加一行：時間、指令、供應商、模型、結束代碼、耗時、token 用量和專案資料夾名稱。提示詞、檔案內容和回答**一律不記**。用 `node bin/cli.cjs runs` 看最近幾次（可加 `--limit <n>`、`--json`）。檔案超過 5 MB 會自動換新檔。要關掉紀錄，在 `config.json` 最外層設 `"logRuns": false`，或設環境變數 `AI_TEAM_NO_LOG=1`。
+每次 `run-cli` / `run-api` 都會在 `~/.config/ai-team-kit/runs.jsonl` 加一行：時間、指令、供應商、模型、結束代碼、耗時、token 用量和專案資料夾名稱。提示詞、檔案內容和回答**一律不記**。用 `node bin/cli.cjs runs` 看最近幾次（`--limit <n>` 預設 20，設 `0` 會列出目前檔案裡的全部紀錄；可加 `--json`）。檔案超過 5 MB 會自動換新檔。要關掉紀錄，在 `config.json` 最外層設 `"logRuns": false`，或設環境變數 `AI_TEAM_NO_LOG=1`。
 
 ## 異廠交叉審查（Cross-Vendor Review）
 

@@ -28,7 +28,7 @@ Usage:
   ai-team-kit run-cli <status|review|ask|delegate> [--scope <path>] [--revert-out-of-scope] [--no-subagents] [--json] [flags...]
   ai-team-kit run-api <status|chat|reason|batch> [--json] [flags...]
   ai-team-kit runs [--limit <n>] [--json]
-                                        Show the last runs from the local log (runs.jsonl)
+                                        Show the last runs from the local log (runs.jsonl; --limit 0 = all)
 
 Global:
   --host <runtime>   Host agent runtime (claude, codex, antigravity, ...). Installed skills pass this
@@ -38,6 +38,12 @@ Global:
 Exit codes: 0 ok, 1 error, 2 usage/config error, 42 [QUOTA_EXCEEDED], 43 [POLICY_BLOCKED], 44 [SCOPE_VIOLATION], 124 timeout
 `);
 }
+
+// Commands that existed once, with the release that removed them, so old scripts get a clear answer.
+const REMOVED_COMMANDS = {
+  eval: '`ai-team-kit eval` has been removed (since 1.4.1) to keep the kit focused on delegation, review and guardrails. ' +
+    'See CHANGELOG.md. `ai-team-kit runs` still shows the run log.',
+};
 
 function readFlagValue(argv, flag) {
   const idx = argv.indexOf(flag);
@@ -269,6 +275,12 @@ async function main() {
       console.log(formatRuns(rows));
     }
     process.exitCode = 0;
+    return;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(REMOVED_COMMANDS, cmd)) {
+    console.error(`ERROR: ${REMOVED_COMMANDS[cmd]}`);
+    process.exitCode = 2;
     return;
   }
 

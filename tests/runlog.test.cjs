@@ -165,3 +165,80 @@ test('subagents: Claude workers can be stopped from starting their own subagents
   assert.equal(spec.args[spec.args.indexOf('--model') + 1], 'm1');
   assert.ok(!buildProviderCommand('codex', 'ask', { prompt: 'p', noSubagents: true }).args.includes('--disallowedTools'));
 });
+
+test('removed commands: `eval` explains it was removed instead of "Unknown command"', () => {
+  const res = spawnSync(process.execPath, [CLI_BIN, 'eval', '--suite', 'x.json'], { encoding: 'utf8' });
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /`ai-team-kit eval` has been removed/);
+  assert.doesNotMatch(res.stderr, /Unknown command/);
+  const unknown = spawnSync(process.execPath, [CLI_BIN, 'no-such-command'], { encoding: 'utf8' });
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /Unknown command: no-such-command/);
+});
+
+test('runs: --limit 0 lists every run, failed runs show their exit code, and no eval tag is recorded', () => {
+  const cfgDir = tmpDir('ai-team-runs-all-cfg-');
+  try {
+    const rows = [
+      { ts: '2026-12-11T00:00:00.000Z', tool: 'run-api', mode: 'chat', provider: 'a', model: 'm', exitCode: 0, ok: true, durationMs: 1000 },
+      { ts: '2026-12-11T00:01:00.000Z', tool: 'run-cli', mode: 'ask', provider: 'b', model: 'n', exitCode: 43, ok: false, durationMs: 10 },
+      ...Array.from({ length: 25 }, (_, i) => ({ ts: '2026-12-11T00:02:00.000Z', tool: 'run-api', mode: 'chat', exitCode: 0, ok: true, n: i })),
+    ];
+    fs.writeFileSync(path.join(cfgDir, 'runs.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const env = { ...process.env, AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_RUN_TAG: 'old-eval-tag' };
+
+    const all = spawnSync(process.execPath, [CLI_BIN, 'runs', '--limit', '0', '--json'], { env, encoding: 'utf8' });
+    assert.equal(JSON.parse(all.stdout).runs.length, rows.length);
+    const dflt = spawnSync(process.execPath, [CLI_BIN, 'runs', '--json'], { env, encoding: 'utf8' });
+    assert.equal(JSON.parse(dflt.stdout).runs.length, 20);
+
+    const table = spawnSync(process.execPath, [CLI_BIN, 'runs', '--limit', '0'], { env, encoding: 'utf8' }).stdout;
+    assert.match(table, /run-cli ask\s+b\s+n\s+exit 43/);
+    assert.doesNotMatch(table.split('\n')[0], /\btag\b/);
+
+    // A run with AI_TEAM_RUN_TAG set must not record a tag any more (it only existed for eval).
+    spawnSync(process.execPath, [CLI_BIN, 'run-api', 'no-such-mode'], { env, encoding: 'utf8' });
+    const last = readLog(cfgDir).at(-1);
+    assert.equal(last.tool, 'run-api');
+    assert.equal(last.tag, undefined);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test('run-api / run-cli: an unknown mode still exits 2 with the list of modes after the per-mode split', () => {
+  const cfgDir = tmpDir('ai-team-badmode-cfg-');
+  const proj = tmpDir('ai-team-badmode-proj-');
+  try {
+    writeConfig(cfgDir, 1);
+    const env = { ...process.env, AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_NO_LOG: '1' };
+    const api = spawnSync(process.execPath, [CLI_BIN, 'run-api', 'bogus', '--cwd', proj, '--json'], { env, encoding: 'utf8' });
+    assert.equal(api.status, 2);
+    const apiOut = JSON.parse(api.stdout);
+    assert.equal(apiOut.ok, false);
+    assert.equal(apiOut.provider, 'good');
+    assert.match(apiOut.error, /Unknown mode: bogus\. Expected: status \| chat \| reason \| batch/);
+
+    // `node` stands in for the CLI binary so the run gets past the executable check on every machine.
+    fs.writeFileSync(
+      path.join(cfgDir, 'config.json'),
+      JSON.stringify({
+        activeProfile: 'test',
+        profiles: {
+          test: {
+            defaultCliProvider: 'fake',
+            defaultApiProvider: 'good',
+            cliProviders: { fake: { kind: 'claude', command: process.execPath } },
+            apiProviders: {},
+          },
+        },
+      })
+    );
+    const cli = spawnSync(process.execPath, [CLI_BIN, 'run-cli', 'bogus', '--cwd', proj], { env, encoding: 'utf8' });
+    assert.equal(cli.status, 2);
+    assert.match(cli.stderr, /Unknown mode: bogus\. Expected: status \| review \| ask \| delegate/);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(proj, { recursive: true, force: true });
+  }
+});
