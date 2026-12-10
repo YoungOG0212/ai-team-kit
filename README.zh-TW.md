@@ -119,6 +119,7 @@ Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推�
 強制執行機制：
 - **逐層疊加檢查**：從工作目錄（以及每一個 `--file` / `--context-file` / `--prompt-file` 所在目錄）一路往上到檔案系統根目錄，**每一份** `.ai-team.json` 都必須放行才能執行；透過 `git worktree` 建立的分身目錄也會繼承主 checkout 裡（即使未 commit）的政策。
 - **CLI worker 連子資料夾一起檢查**：CLI Agent 能讀取工作目錄底下的所有檔案，所以 `run-cli` 也會套用 `--cwd` 底下每個子資料夾裡的 `.ai-team.json`（已 commit 或未追蹤皆可，但不含被 git 忽略的檔案；僅限 git repo 內），以及每個 `review --path` 所在位置的政策。`run-api` 只會送出你指定的檔案，所以當 `--file` / `--context-file` 位於某個子資料夾時，才會套用該資料夾的政策。可用 `ai-team-kit policy --cwd <dir>` 查看這兩類政策。
+- **Symbolic Link / Junction 防護**：每個路徑（工作目錄、每個指定檔案，以及 CLI worker `--cwd` 底下的 symlink / junction，略過 `.git`、`node_modules`、`.ai`）都會同時從原始位置與解析後的真實位置檢查，因此無法靠 symlink 或 junction 繞過受保護資料夾的政策。*（硬連結共用同一 inode，無法透過 `realpath` 偵測。）*
 - **CLI 身分檢查**：CLI Provider 的 `command` 若是另一個已知 CLI、與 `kind` 不符（例如 `kind: "codex"` 但 `command: "claude"`），一律拒絕執行。
 - **Fail-Closed 預設封鎖**：JSON 語法錯誤、拼錯的未知欄位（如 `blockedProvider`）或型別錯誤（如 `"false"` 字串）一律直接封鎖所有呼叫。以 `$` / `_` 開頭的欄位與 `description` 可作為註解保留。
 - 當任何政策生效時，一律禁止使用 `--base-url` 覆蓋目標網址。
