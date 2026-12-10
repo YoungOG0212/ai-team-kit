@@ -11,7 +11,7 @@ const { promisify } = require('node:util');
 const execFileAsync = promisify(execFile);
 
 const {
-  isGitRepo,
+  locateGit,
   snapshotGitChanges,
   diffGitSnapshots,
   matchesScope,
@@ -62,7 +62,7 @@ test('scope: snapshot, diff, violation detection, and safe revert preserve pre-e
     // Pre-existing dirty edit before delegation starts
     fs.writeFileSync(path.join(repo, 'src', 'api', 'dirty.ts'), 'user-dirty\n');
 
-    assert.equal(isGitRepo(repo), true);
+    assert.equal(locateGit(repo).topLevel, fs.realpathSync.native(repo));
     const before = snapshotGitChanges(repo);
 
     // Simulated worker edits: 1 in-scope, 2 out-of-scope (clean tracked + new untracked), 1 pre-dirty out-of-scope, 1 .ai scratch

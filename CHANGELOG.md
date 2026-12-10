@@ -2,6 +2,20 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [2.2.1] - 2026-12-11
+
+### Changed
+- `run-cli review` sends staged and unstaged changes as **one net diff against `HEAD`**. A file staged and then edited again now shows only its current state, not also an intermediate version, so the reviewer reads less and is not misled. Repositories without a commit still get their staged files.
+- Faster on Windows, with fewer processes spawned (best of 6 runs): `status` 322 → 249 ms, `doctor` 415 → 337 ms, `run-cli review` 527 → 452 ms, `run-cli delegate --scope` 975 → 704 ms (before the worker's own time).
+  - API keys saved in the Windows registry are read with one `reg.exe` call per hive, cached, instead of two per variable.
+  - The `--scope` audit finds the repository with one `git rev-parse` and reuses that location after the worker ran, so a worker also cannot redirect the audit to another repository.
+
+### Fixed
+- A worker run that fails (for example on an unavailable model) no longer prints `[SESSION]` or saves a session id that `--resume` could not continue.
+
+### Removed
+- Unused internal helpers `findProjectPolicy` and `isGitRepo`.
+
 ## [2.2.0] - 2026-12-11
 
 ### Changed (breaking for scripts that relied on the warning)
