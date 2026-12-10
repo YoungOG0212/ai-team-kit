@@ -9,6 +9,7 @@ const { runApiMain } = require('../lib/run-api.cjs');
 const { installKit, uninstallKit, detectEnvironment } = require('../lib/installer.cjs');
 const { runDoctor, formatDoctorReport } = require('../lib/doctor.cjs');
 const { startRun, finishRun, readRuns, formatRuns, getRunsPath } = require('../lib/runlog.cjs');
+const { listSessions, formatSessions, getSessionsPath } = require('../lib/sessions.cjs');
 
 function printHelp() {
   console.log(`ai-team-kit — Portable multi-AI collaboration kit
@@ -25,10 +26,13 @@ Usage:
                                         Inspect every .ai-team.json policy that applies to <dir>
   ai-team-kit status [--profile <name>] [--json]
                                         Show detected CLIs, env vars, and active profile
-  ai-team-kit run-cli <status|review|ask|delegate> [--scope <path>] [--revert-out-of-scope] [--no-subagents] [--json] [flags...]
+  ai-team-kit run-cli <status|review|ask|delegate> [--scope <path>] [--revert-out-of-scope] [--no-subagents]
+                      [--resume <id|last>] [--json] [flags...]
   ai-team-kit run-api <status|chat|reason|batch> [--json] [flags...]
   ai-team-kit runs [--limit <n>] [--json]
                                         Show the last runs from the local log (runs.jsonl; --limit 0 = all)
+  ai-team-kit sessions [--limit <n>] [--json]
+                                        List worker sessions that \`run-cli ask|delegate --resume\` can continue
 
 Global:
   --host <runtime>   Host agent runtime (claude, codex, antigravity, ...). Installed skills pass this
@@ -273,6 +277,20 @@ async function main() {
       console.log(JSON.stringify({ ok: true, exitCode: 0, file: getRunsPath(), runs: rows }));
     } else {
       console.log(formatRuns(rows));
+    }
+    process.exitCode = 0;
+    return;
+  }
+
+  if (cmd === 'sessions') {
+    const rest = argv.slice(1);
+    const limitRaw = readFlagValue(rest, '--limit');
+    const limit = limitRaw ? parseInt(limitRaw, 10) : 20;
+    const rows = listSessions(Number.isFinite(limit) ? limit : 20);
+    if (rest.includes('--json')) {
+      console.log(JSON.stringify({ ok: true, exitCode: 0, file: getSessionsPath(), sessions: rows }));
+    } else {
+      console.log(formatSessions(rows));
     }
     process.exitCode = 0;
     return;

@@ -44,6 +44,14 @@ Always list exact allowed files and acceptance criteria in the prompt, and pass 
 ```
 Add `--no-subagents` when a Claude Code worker should not start helpers of its own (cheaper, easier to audit).
 
+### 5. Follow-Up in the Same Worker Session (`--resume`)
+Every `review` / `ask` / `delegate` on a Claude Code or Copilot worker prints `[SESSION] <id>` (and `sessionId` with `--json`). To ask that same worker a follow-up — "explain finding 2", "is fix A or B safer?", "apply finding 1" — continue its session instead of sending the diff and context again:
+```bash
+{{AI_TEAM_CLI}} run-cli ask --cwd "<project_path>" --resume last --prompt "Explain finding 2 in more detail."
+{{AI_TEAM_CLI}} run-cli delegate --cwd "<project_path>" --resume <id> --prompt "Apply finding 1 only." --scope "src/api"
+```
+`last` is the newest session started in that folder; otherwise pass the id (or its first 8+ characters). The session's provider and folder are reused, so leave out `--provider`. `--resume` works for `ask` and `delegate` only (a `review` always starts fresh) and not for Codex workers yet. Each run gets its own permissions: a resumed `ask` stays read-only, and a resumed `delegate` should still get `--scope`. Code the reviewer wrote through `delegate --resume` is now worker code: review it yourself. List sessions with `{{AI_TEAM_CLI}} sessions`.
+
 After completion, read any `[SCOPE_VIOLATION]` / `[SCOPE_REVERTED]` / `[SCOPE_WARN]` lines (printed even when the worker failed or timed out), check `git status` yourself if `--scope` was omitted, and run the tests yourself. `--scope` reports edited git-ignored files such as `.env` but never reverts them, and cannot see changes inside ignored folders (`node_modules/`, `dist/`).
 
 ## Exit codes

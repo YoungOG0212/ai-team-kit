@@ -2,6 +2,13 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [2.1.0] - 2026-12-11
+
+### Added
+- **Follow-up in the same worker session (`--resume`)**: `run-cli review` / `ask` / `delegate` on Claude Code and Copilot workers now start a session with an id the kit picks (`--session-id`), print `[SESSION] <id>` (`sessionId` / `resumed` in `--json`) and remember it in `sessions.jsonl` (no prompts or answers, last 200 kept). `run-cli ask|delegate --resume <id|last>` continues that session, so a follow-up does not resend the diff. The session's provider and folder are reused; a different `--provider` / `--cwd` is refused. Verified against Claude Code 2.1.341 and Copilot CLI 1.0.107. Codex is not supported yet.
+- **`ai-team-kit sessions`** lists resumable worker sessions (`--limit`, `--json`).
+- The run log records the session id of each worker run.
+
 ## [2.0.0] - 2026-12-11
 
 This is the major release that should have carried the `eval` removal: 1.4.1 removed a command, which semver treats as a breaking change. If you are on 1.4.1, nothing else breaks when you upgrade.

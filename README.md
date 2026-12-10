@@ -119,6 +119,10 @@ node bin/cli.cjs runs
 
 # Stop a Claude Code worker from starting subagents of its own
 node bin/cli.cjs run-cli ask --no-subagents --prompt "..."
+
+# Ask the last reviewer a follow-up in the same session, then list resumable sessions
+node bin/cli.cjs run-cli ask --resume last --prompt "Explain finding 2."
+node bin/cli.cjs sessions
 ```
 
 > **Subagents:** a Claude Code worker may start its own subagents, which costs more tokens and is harder to audit. Pass `--no-subagents`, or set `"allowSubagents": false` on that provider in `config.json`, to deny Claude's subagent tool (`Task` / `Agent`). Codex and Copilot have no such switch: the kit prints `[SUBAGENT_WARN]` and runs them unchanged.
@@ -128,6 +132,15 @@ node bin/cli.cjs run-cli ask --no-subagents --prompt "..."
 ## Run Log
 
 Each `run-cli` / `run-api` call appends one line to `~/.config/ai-team-kit/runs.jsonl`: time, command, provider, model, exit code, duration, token usage and the project folder name. Prompts, file contents and answers are never written. View recent runs with `node bin/cli.cjs runs` (`--limit <n>`, default 20, `0` shows every run in the current file; `--json`). The file rolls over at 5 MB. Turn logging off with `"logRuns": false` at the top level of `config.json` or `AI_TEAM_NO_LOG=1`.
+
+## Follow-Up in the Same Worker Session
+
+Each `review` / `ask` / `delegate` on a **Claude Code** or **Copilot** worker starts a session with an id the kit picks, prints `[SESSION] <id>` (`sessionId` in `--json`) and remembers it in `~/.config/ai-team-kit/sessions.jsonl` (id, provider, folder, time — no prompts or answers; the last 200 are kept). Continue it with `run-cli ask --resume <id|last>` or `run-cli delegate --resume <id|last>`: the worker still has the diff and its own findings, so a follow-up costs only the new question.
+
+- `last` is the newest session started in the folder you are in (or `--cwd`); an id prefix of 8+ characters also works. `ai-team-kit sessions` lists them.
+- The session's provider and folder are reused. A different `--provider` or `--cwd` is refused (exit `2`), because Claude Code keeps sessions per folder.
+- Permissions are set per run, not per session: `ask --resume` is read-only and `delegate --resume` writes, with `--scope` checked as usual. Policies (`.ai-team.json`) are checked on every run.
+- `review` always starts a fresh session. Codex workers cannot be resumed yet (their flags have not been verified); `--resume` on one exits `2`.
 
 ## Cross-Vendor Review
 
