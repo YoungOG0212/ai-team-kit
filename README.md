@@ -19,7 +19,7 @@ Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, 
 - **Lightweight Run Log (`runs`)**: Every `run-cli` / `run-api` call adds one line to `~/.config/ai-team-kit/runs.jsonl` (provider, model, exit code, time, tokens — never prompts or answers). View recent runs with `ai-team-kit runs`.
 - **Config-Driven Profiles (`personal` / `work` / `work-copilot`)**: Decouples portable skills from machine-local CLIs, endpoints, and API keys (`~/.config/ai-team-kit/config.json`). *Note: Profiles only select default providers; compliance blocking is enforced by `.ai-team.json`.*
 - **Enterprise Compliance Guardrails (`.ai-team.json`)**: Hard-blocks unapproved or external providers (`exit 43`, `[POLICY_BLOCKED]`) *before* any CLI spawn or HTTP call. Strict schema — typos fail closed.
-- **Cross-Vendor Review (Auto-Preferred)**: When the host vendor is identifiable (Antigravity, Claude Code, Codex, Gemini), `run-cli review` automatically switches to a different-vendor reviewer if configured, and prints `[SELF_REVIEW_WARNING]` (without blocking) if none is available or if `--provider` explicitly picks a same-vendor reviewer. For multi-model hosts (e.g. Cursor, Copilot), pass `--provider` or set `AI_TEAM_HOST`.
+- **Cross-Vendor Review (Never Self-Review)**: When the host vendor is known (Antigravity, Claude Code, Codex, Gemini, or any host that passes `--host-model`), `run-cli review` switches to an installed reviewer from another vendor. If there is none, or `--provider` picks a same-vendor reviewer, it refuses with `[SELF_REVIEW_BLOCKED]` (exit 2). A multi-model host (Copilot, Cursor, …) must pass `--host-model <its model>` or `--provider`. `--allow-self-review` lets it through with a warning.
 - **Token & Latency Optimizations**:
   - OpenAI-compatible `batch` mode with `--context-file` pinned to the `system` prefix to maximize **Prefix Caching** (e.g. DeepSeek Context Cache), with a one-request warm-up before fan-out.
   - Scoped `review --path`, automatic lockfile/minified bundle exclusion, a 256 KB diff cap, and read-only `--max-turns` caps.
@@ -144,9 +144,19 @@ Each `review` / `ask` / `delegate` on a **Claude Code** or **Copilot** worker st
 
 ## Cross-Vendor Review
 
-Each installed copy of the skills calls the CLI as `node ".../cli.cjs" --host <runtime>` (e.g. `--host claude` under `~/.claude/skills`). When the host's vendor is known (Claude Code → Anthropic, Codex → OpenAI, Antigravity → Google) and the default reviewer is from the same vendor, `run-cli review` switches to the first *installed* `cliProviders` entry from another vendor and prints `[CROSS_VENDOR]`. If none is configured or installed it prints `[SELF_REVIEW_WARNING]` (naming any configured but missing CLI, such as `codex`) and continues with the default reviewer. `doctor` warns about configured CLIs that are not installed.
+Each installed copy of the skills calls the CLI as `node ".../cli.cjs" --host <runtime>` (e.g. `--host claude` under `~/.claude/skills`). When the host's vendor is known (Claude Code → Anthropic, Codex → OpenAI, Antigravity → Google) and the default reviewer is from the same vendor, `run-cli review` switches to the first *installed* `cliProviders` entry from another vendor and prints `[CROSS_VENDOR]`. If none is configured or installed it refuses with `[SELF_REVIEW_BLOCKED]` and exit 2, naming any configured but missing CLI (such as `codex`). An explicit same-vendor `--provider` is refused the same way. `doctor` warns about configured CLIs that are not installed.
+
+**Multi-model hosts** (Copilot, Cursor, Windsurf, Cline, OpenCode) can run models from any vendor, so the runtime alone says nothing. They pass the model they are running on, and the vendor comes from its name:
+
+```bash
+node bin/cli.cjs --host copilot run-cli review --host-model claude-sonnet-4.5 --path src/api
+```
+
+`AI_TEAM_HOST_MODEL` does the same. Without `--host-model` (or an explicit `--provider`) a review from such a host is refused, because nobody can tell whether it would be a self-review. `--allow-self-review` turns any of these refusals into a `[SELF_REVIEW_WARNING]` and continues: use it only when you knowingly accept a same-vendor review.
 
 A provider's vendor is its `vendor` field, otherwise inferred from its model (needed for multi-model CLIs such as Copilot: `claude-*` → anthropic, `gpt-*`/`o*` → openai, `gemini-*` → google), otherwise from its `kind`. You can also set the host manually with `--host <runtime>` or `AI_TEAM_HOST`.
+
+**Copilot model names** depend on the Copilot plan: a model your work plan offers may be missing from a personal plan, and the other way round. A run on an unavailable model fails with `[MODEL_UNAVAILABLE]`. `doctor` reminds you about every Copilot provider whose pinned model has not been checked on this account; after a successful run, set `"modelVerified": true` on that provider to silence it.
 
 ## Project-Level Compliance Guardrail (`.ai-team.json`)
 

@@ -2,6 +2,17 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [2.2.0] - 2026-12-11
+
+### Changed (breaking for scripts that relied on the warning)
+- **Self-review is now refused, not just warned about.** `run-cli review` exits 2 with `[SELF_REVIEW_BLOCKED]` when the reviewer would be from the same vendor as the host: no installed other-vendor reviewer, or an explicit same-vendor `--provider`, or a reviewer whose vendor cannot be told (such as Copilot on model `auto`). `--allow-self-review` restores the old behavior (warn and continue).
+
+### Added
+- **`--host-model <model>`** (or `AI_TEAM_HOST_MODEL`) tells the kit which model a multi-model host is running, so Copilot, Cursor, Windsurf, Cline and OpenCode get the same automatic cross-vendor reviewer as Claude Code or Antigravity. A review from such a host without `--host-model` or `--provider` is refused, because nobody can tell whether it would be a self-review.
+- **`[MODEL_UNAVAILABLE]`**: a worker run on a model the account does not offer (for example Copilot `Model "gpt-5" is not available`) now says so and points at `defaultModel`.
+- `doctor` reminds you about every Copilot provider whose pinned model has not been checked on this account; set `"modelVerified": true` on it after a successful run.
+- `status --json` reports `hostModel`.
+
 ## [2.1.0] - 2026-12-11
 
 ### Added

@@ -27,7 +27,7 @@ Usage:
   ai-team-kit status [--profile <name>] [--json]
                                         Show detected CLIs, env vars, and active profile
   ai-team-kit run-cli <status|review|ask|delegate> [--scope <path>] [--revert-out-of-scope] [--no-subagents]
-                      [--resume <id|last>] [--json] [flags...]
+                      [--resume <id|last>] [--host-model <model>] [--allow-self-review] [--json] [flags...]
   ai-team-kit run-api <status|chat|reason|batch> [--json] [flags...]
   ai-team-kit runs [--limit <n>] [--json]
                                         Show the last runs from the local log (runs.jsonl; --limit 0 = all)
@@ -37,9 +37,10 @@ Usage:
 Global:
   --host <runtime>   Host agent runtime (claude, codex, antigravity, ...). Installed skills pass this
                      automatically so \`run-cli review\` never picks a same-vendor reviewer.
-                     Can also be set via AI_TEAM_HOST.
+                     Can also be set via AI_TEAM_HOST. Multi-model hosts (copilot, cursor, ...) also
+                     pass \`run-cli review --host-model <model>\` (or AI_TEAM_HOST_MODEL).
 
-Exit codes: 0 ok, 1 error, 2 usage/config error, 42 [QUOTA_EXCEEDED], 43 [POLICY_BLOCKED], 44 [SCOPE_VIOLATION], 124 timeout
+Exit codes: 0 ok, 1 error, 2 usage/config error (incl. [SELF_REVIEW_BLOCKED]), 42 [QUOTA_EXCEEDED], 43 [POLICY_BLOCKED], 44 [SCOPE_VIOLATION], 124 timeout
 `);
 }
 
@@ -236,6 +237,7 @@ async function main() {
           configExists: exists,
           activeProfile: name,
           host: process.env.AI_TEAM_HOST || null,
+          hostModel: process.env.AI_TEAM_HOST_MODEL || null,
           defaultCliProvider: profile.defaultCliProvider,
           defaultApiProvider: profile.defaultApiProvider,
           clis: env.clis,

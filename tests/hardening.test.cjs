@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 
 const { buildDefaultConfig, getProviderVendor, inferVendorFromModel } = require('../lib/config.cjs');
 const { checkProviderPolicy, findProjectPolicies, findNestedPolicyFiles, validatePolicy, isHostAllowed } = require('../lib/policy.cjs');
@@ -324,47 +324,96 @@ test('api: batch warms the prefix cache with one request first, and --skip-exist
 test('run-cli: review never silently self-reviews (vendor-aware provider selection)', () => {
   const cfg = buildDefaultConfig();
   const personal = cfg.profiles.personal;
+  const installed = () => true;
+  const pick = (profile, opts) => selectCliProvider(profile, { mode: 'review', isInstalled: installed, ...opts });
 
   // Host = Claude Code -> default reviewer "claude" is swapped for codex
-  const installed = () => true;
-  const sel = selectCliProvider(personal, {
-    mode: 'review',
-    explicitProvider: '',
-    model: '',
-    hostVendor: 'anthropic',
-    isInstalled: installed,
-  });
+  const sel = pick(personal, { explicitProvider: '', model: '', hostVendor: 'anthropic' });
   assert.equal(sel.name, 'codex');
   assert.equal(sel.switchedFrom, 'claude');
+  assert.equal(sel.error, '');
 
-  // ...but only when codex is installed: otherwise keep claude and say why (never "not found in PATH")
-  const noCodex = selectCliProvider(personal, { mode: 'review', hostVendor: 'anthropic', isInstalled: (c, n) => n !== 'codex' });
-  assert.equal(noCodex.name, 'claude');
+  // ...but only when codex is installed: otherwise refuse (never "not found in PATH", never silent self-review)
+  const noCodex = pick(personal, { hostVendor: 'anthropic', isInstalled: (c, n) => n !== 'codex' });
   assert.equal(noCodex.switchedFrom, '');
-  assert.match(noCodex.warning, /SELF_REVIEW_WARNING/);
-  assert.match(noCodex.warning, /configured but not installed: codex/);
+  assert.match(noCodex.error, /SELF_REVIEW_BLOCKED/);
+  assert.match(noCodex.error, /configured but not installed: codex/);
+  // --allow-self-review turns the refusal into a warning and keeps the default reviewer
+  const allowed = pick(personal, { hostVendor: 'anthropic', isInstalled: (c, n) => n !== 'codex', allowSelfReview: true });
+  assert.equal(allowed.name, 'claude');
+  assert.equal(allowed.error, '');
+  assert.match(allowed.warning, /SELF_REVIEW_WARNING.*--allow-self-review/);
 
   // Host = Codex -> claude is fine
-  assert.equal(selectCliProvider(personal, { mode: 'review', hostVendor: 'openai' }).name, 'claude');
+  assert.equal(pick(personal, { hostVendor: 'openai' }).name, 'claude');
 
-  // Unknown host -> unchanged; non-review modes -> unchanged
-  assert.equal(selectCliProvider(personal, { mode: 'review', hostVendor: '' }).name, 'claude');
-  assert.equal(selectCliProvider(personal, { mode: 'ask', hostVendor: 'anthropic' }).name, 'claude');
+  // No host at all (run by hand) -> unchanged; non-review modes -> unchanged
+  assert.deepEqual(pick(personal, { hostVendor: '' }), { name: 'claude', warning: '', switchedFrom: '', error: '' });
+  assert.equal(selectCliProvider(personal, { mode: 'ask', hostVendor: 'anthropic', multiModelHost: true }).error, '');
 
-  // Explicit same-vendor provider is respected but warned about
-  const explicit = selectCliProvider(personal, { mode: 'review', explicitProvider: 'claude', hostVendor: 'anthropic' });
-  assert.equal(explicit.name, 'claude');
-  assert.match(explicit.warning, /SELF_REVIEW_WARNING/);
+  // Explicit same-vendor provider is refused unless allowed
+  assert.match(pick(personal, { explicitProvider: 'claude', hostVendor: 'anthropic' }).error, /SELF_REVIEW_BLOCKED/);
+  assert.equal(pick(personal, { explicitProvider: 'claude', hostVendor: 'anthropic', allowSelfReview: true }).name, 'claude');
 
-  // Work profile has only claude -> warning, no switch
-  assert.match(selectCliProvider(cfg.profiles.work, { mode: 'review', hostVendor: 'anthropic' }).warning, /SELF_REVIEW/);
+  // Work profile has only claude -> refused
+  assert.match(pick(cfg.profiles.work, { hostVendor: 'anthropic' }).error, /SELF_REVIEW_BLOCKED/);
 
-  // Copilot is multi-model: vendor comes from the model
-  const cop = selectCliProvider(cfg.profiles['work-copilot'], { mode: 'review', hostVendor: 'anthropic', isInstalled: installed });
+  // Multi-model host (Copilot) without --host-model or --provider -> refused; with --provider -> allowed
+  const work = cfg.profiles['work-copilot'];
+  assert.match(pick(work, { hostVendor: '', multiModelHost: true }).error, /--host-model/);
+  assert.equal(pick(work, { hostVendor: '', multiModelHost: true, explicitProvider: 'copilot-reviewer' }).error, '');
+  // A host model whose vendor cannot be told (e.g. "auto") -> refused
+  assert.match(pick(work, { hostVendor: '', hostModel: 'auto', multiModelHost: true }).error, /Cannot tell the vendor of host model "auto"/);
+
+  // A reviewer whose vendor is unknown (Copilot on "auto") might be the host's own vendor -> refused
+  const autoProfile = { defaultCliProvider: 'cop', cliProviders: { cop: { kind: 'copilot', command: 'copilot' } } };
+  assert.match(pick(autoProfile, { hostVendor: 'google' }).error, /Cannot tell which vendor reviewer "cop"/);
+  assert.equal(pick(autoProfile, { hostVendor: 'google', model: 'gpt-5.4' }).error, '');
+
+  // Copilot running a Claude model (vendor from --host-model) -> the GPT reviewer is picked
+  const cop = pick(work, { hostVendor: 'anthropic', hostModel: 'claude-sonnet-4.5', multiModelHost: true });
   assert.equal(cop.name, 'copilot-reviewer');
   assert.equal(getProviderVendor({ kind: 'copilot' }, 'claude-sonnet-4.5'), 'anthropic');
   assert.equal(inferVendorFromModel('gpt-5'), 'openai');
   assert.equal(inferVendorFromModel('gemini-2.5-pro'), 'google');
+});
+
+test('host: --host-model / AI_TEAM_HOST_MODEL decide the host vendor; Copilot and friends are multi-model', () => {
+  const { describeHost } = require('../lib/config.cjs');
+  assert.deepEqual(describeHost({ hostId: 'claude', hostModel: '' }), { id: 'claude', model: '', vendor: 'anthropic', multiModel: false });
+  assert.equal(describeHost({ hostId: 'copilot', hostModel: '' }).vendor, '');
+  assert.equal(describeHost({ hostId: 'copilot', hostModel: '' }).multiModel, true);
+  assert.equal(describeHost({ hostId: 'copilot', hostModel: 'gpt-5.4' }).vendor, 'openai');
+  assert.equal(describeHost({ hostId: 'cursor', hostModel: 'claude-opus-4' }).vendor, 'anthropic');
+  withEnv({ AI_TEAM_HOST: 'copilot', AI_TEAM_HOST_MODEL: 'gemini-3-pro' }, () => {
+    assert.deepEqual(describeHost(), { id: 'copilot', model: 'gemini-3-pro', vendor: 'google', multiModel: true });
+  });
+});
+
+test('run-cli review: a Copilot host without --host-model is refused before the reviewer starts', () => {
+  const cfgDir = tmpDir('ai-team-hostmodel-cfg-');
+  const dir = tmpDir('ai-team-hostmodel-');
+  try {
+    writeCliConfig(cfgDir, { fake: { kind: 'claude', command: process.execPath } }, 'fake');
+    const cli = path.resolve(__dirname, '..', 'bin', 'cli.cjs');
+    const env = { ...process.env, AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_NO_LOG: '1' };
+    delete env.AI_TEAM_HOST_MODEL;
+    delete env.AI_TEAM_PROFILE;
+    const run = (...args) => spawnSync(process.execPath, [cli, '--host', 'copilot', 'run-cli', 'review', '--cwd', dir, ...args], { env, encoding: 'utf8' });
+    const blind = run();
+    assert.equal(blind.status, 2);
+    assert.match(blind.stderr, /\[SELF_REVIEW_BLOCKED\].*--host-model/);
+    // Once the model is known, Claude reviewing Claude is refused too (the only reviewer is a Claude CLI)
+    const same = run('--host-model', 'claude-sonnet-4.5');
+    assert.equal(same.status, 2);
+    assert.match(same.stderr, /\[SELF_REVIEW_BLOCKED\] No reviewer from a vendor other than anthropic/);
+    // A GPT host may use the Claude reviewer: it gets past selection (and fails later only because dir is not a git repo)
+    const gpt = run('--host-model', 'gpt-5.4');
+    assert.doesNotMatch(gpt.stderr, /SELF_REVIEW/);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function hasGit() {
@@ -427,7 +476,7 @@ test('installer: bakes --host per runtime, writes marker, Codex legacy dir is op
     const claudeSkill = fs.readFileSync(path.join(fakeHome, '.claude', 'skills', 'cli-worker', 'SKILL.md'), 'utf8');
     assert.match(claudeSkill, /cli\.cjs" --host claude run-cli/);
     const agentsSkill = fs.readFileSync(path.join(fakeHome, '.agents', 'skills', 'cli-worker', 'SKILL.md'), 'utf8');
-    assert.equal(agentsSkill.includes('--host'), false);
+    assert.doesNotMatch(agentsSkill, /cli\.cjs" --host /);
     assert.ok(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'ai-team', INSTALL_MARKER)));
 
     const res = uninstallKit({ homeDir: fakeHome });
@@ -727,6 +776,46 @@ test('policy: a truncated folder scan warns instead of passing silently', () => 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('doctor: reminds about Copilot providers whose pinned model is not verified on this account', () => {
+  const cfgDir = tmpDir('ai-team-doctor-copilot-');
+  try {
+    fs.writeFileSync(
+      path.join(cfgDir, 'config.json'),
+      JSON.stringify({
+        activeProfile: 'p',
+        profiles: {
+          p: { defaultCliProvider: 'here', cliProviders: { here: { kind: 'claude', command: process.execPath } }, apiProviders: {} },
+          work: {
+            defaultCliProvider: 'pinned',
+            cliProviders: {
+              pinned: { kind: 'copilot', command: process.execPath, defaultModel: 'gpt-5' },
+              checked: { kind: 'copilot', command: process.execPath, defaultModel: 'gpt-4.1', modelVerified: true },
+              auto: { kind: 'copilot', command: process.execPath },
+            },
+            apiProviders: {},
+          },
+        },
+      })
+    );
+    const { runDoctor } = require('../lib/doctor.cjs');
+    const report = withEnv({ AI_TEAM_CONFIG_DIR: cfgDir }, () => runDoctor({ cwd: cfgDir }));
+    const reminders = report.warnings.filter((w) => /pins model/.test(w));
+    assert.equal(reminders.length, 1);
+    assert.match(reminders[0], /"pinned" \(profile "work"\) pins model "gpt-5"/);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
+test('run-cli: a model the account does not offer is reported as [MODEL_UNAVAILABLE]', () => {
+  const { classifyWorkerResult } = require('../lib/run-cli.cjs');
+  const r = classifyWorkerResult({ status: 1, stdout: '', stderr: 'Execution failed: Model "gpt-5" is not available.' }, os.tmpdir(), null, 'copilot-reviewer');
+  assert.equal(r.exitCode, 1);
+  assert.match(r.errorMsg, /\[MODEL_UNAVAILABLE\] Model "gpt-5".*"copilot-reviewer"/);
+  // a successful run that merely mentions the phrase is untouched
+  assert.equal(classifyWorkerResult({ status: 0, stdout: 'Model "x" is not available here', stderr: '' }, os.tmpdir(), null, 'p').errorMsg, null);
 });
 
 test('doctor: warns about every configured CLI provider that is not installed, not only the default', () => {
