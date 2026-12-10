@@ -90,7 +90,7 @@ Place a `.ai-team.json` file at your company repository root — or once in a pa
 
 | Key | Type | Meaning |
 | :--- | :--- | :--- |
-| `allowExternalApi` | boolean | `false` blocks every provider that is `external: true` or whose URL is not localhost / in `allowedHosts`. |
+| `allowExternalApi` | boolean | `false` blocks every provider that is `external: true` or whose URL is not localhost / in `allowedHosts`. CLI providers (Claude Code / Codex / Copilot) are always treated as external: `"external": false` in the config is ignored for them. |
 | `blockedProviders` | string[] | Provider names that are always blocked. |
 | `allowedProviders` | string[] | If present, only these provider names may run (CLI and API). |
 | `allowedHosts` | string[] | If present, API base URLs must match: `host` (any port) or `host:port` (exact). |

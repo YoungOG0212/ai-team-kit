@@ -116,6 +116,45 @@ test('policy: linked git worktree inherits the (uncommitted) policy of the main 
   }
 });
 
+test('policy: CLI providers cannot be laundered as internal with external:false', () => {
+  const dir = tmpDir('ai-team-cli-ext-');
+  const cfgDir = tmpDir('ai-team-cfg-');
+  try {
+    fs.writeFileSync(path.join(dir, '.ai-team.json'), JSON.stringify({ allowExternalApi: false }));
+    for (const kind of ['claude', 'codex', 'copilot']) {
+      const res = checkProviderPolicy({
+        cwd: dir,
+        providerName: kind,
+        providerConfig: { kind, external: false },
+        providerType: 'cli',
+      });
+      assert.equal(res.allowed, false, `${kind} with external:false must still be blocked`);
+      assert.match(res.reason, /allowExternalApi=false/);
+    }
+
+    // End to end: run-cli must declare its providers as CLI so the flag in the user config is ignored
+    fs.writeFileSync(
+      path.join(cfgDir, 'config.json'),
+      JSON.stringify({
+        activeProfile: 'p',
+        profiles: {
+          p: {
+            defaultCliProvider: 'fake',
+            cliProviders: { fake: { kind: 'claude', command: process.execPath, external: false } },
+            apiProviders: {},
+          },
+        },
+      })
+    );
+    withEnv({ AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_HOST: undefined, AI_TEAM_PROFILE: undefined }, () => {
+      assert.equal(runCliMain(['status', '--cwd', dir]), 43);
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+  }
+});
+
 test('policy: allowedHosts accepts bare hostname (any port) or exact host:port', () => {
   assert.equal(isHostAllowed('https://proxy.corp:8443/v1', ['proxy.corp']), true);
   assert.equal(isHostAllowed('https://proxy.corp:8443/v1', ['proxy.corp:8443']), true);

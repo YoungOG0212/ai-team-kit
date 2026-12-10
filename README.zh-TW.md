@@ -108,7 +108,7 @@ Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推�
 
 | 欄位 | 型別 | 說明 |
 | :--- | :--- | :--- |
-| `allowExternalApi` | boolean | 設為 `false` 時，阻擋所有 `external: true` 或網址非本機 / 不在 `allowedHosts` 的 Provider。 |
+| `allowExternalApi` | boolean | 設為 `false` 時，阻擋所有 `external: true` 或網址非本機 / 不在 `allowedHosts` 的 Provider。CLI Provider（Claude Code / Codex / Copilot）一律視為外部服務，設定檔裡的 `"external": false` 對它們無效。 |
 | `blockedProviders` | string[] | 永遠封鎖的 Provider 名稱清單。 |
 | `allowedProviders` | string[] | 若有設定，只允許名單內的 Provider 執行（同時涵蓋 CLI 與 API）。 |
 | `allowedHosts` | string[] | 若有設定，API Base URL 必須符合名單：可寫 `host`（不限 port）或 `host:port`（精確比對）。 |
