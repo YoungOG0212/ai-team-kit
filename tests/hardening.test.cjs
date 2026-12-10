@@ -9,7 +9,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const { buildDefaultConfig, getProviderVendor, inferVendorFromModel } = require('../lib/config.cjs');
-const { checkProviderPolicy, findProjectPolicies, validatePolicy, isHostAllowed } = require('../lib/policy.cjs');
+const { checkProviderPolicy, findProjectPolicies, findNestedPolicyFiles, validatePolicy, isHostAllowed } = require('../lib/policy.cjs');
 const { stripOuterCodeFences, parseRetryAfterMs, isHardQuotaError, runApiMain } = require('../lib/run-api.cjs');
 const { selectCliProvider, runCliMain } = require('../lib/run-cli.cjs');
 const { detectTargets, installKit, uninstallKit, INSTALL_MARKER } = require('../lib/installer.cjs');
@@ -533,6 +533,49 @@ test('policy: symlinks and junctions cannot hide a protected folder', () => {
     assert.equal(found.length, 2);
     assert.equal(new Set(found).size, 2);
 
+    // CLI workers can read the whole tree under `cwd`, so symlinks/junctions inside `cwd` must trigger protected policies too
+    const nestedViaLink = findNestedPolicyFiles(outside);
+    assert.ok(nestedViaLink.length >= 1, 'findNestedPolicyFiles discovers policies behind subfolder links');
+    assert.equal(
+      checkProviderPolicy({
+        cwd: outside,
+        extraPaths: nestedViaLink,
+        providerName: 'claude',
+        providerConfig: { kind: 'claude', command: 'claude' },
+        providerType: 'cli',
+      }).allowed,
+      true,
+      'work blocks deepseek only, so claude stays allowed'
+    );
+    assert.equal(
+      ask({ cwd: outside, extraPaths: nestedViaLink }).allowed,
+      false,
+      'CLI-style nested policy scan blocks deepseek through subfolder junction'
+    );
+
+    // Non-existent path beneath a symlinked directory still resolves its real ancestor's policy
+    assert.equal(
+      ask({ cwd: outside, extraPaths: ['dirlink/not-created-yet/file.ts'] }).allowed,
+      false,
+      'non-existent leaf under symlinked dir still enforces real ancestor policy'
+    );
+
+    // Relative `../` from a symlinked cwd must also be checked from the real cwd (CLI chdir semantics)
+    const sibling = path.join(work, 'sibling');
+    fs.mkdirSync(sibling);
+    fs.writeFileSync(path.join(sibling, '.ai-team.json'), JSON.stringify({ blockedProviders: ['claude'] }));
+    assert.equal(
+      checkProviderPolicy({
+        cwd: dirLink,
+        extraPaths: ['../sibling/x.ts'],
+        providerName: 'claude',
+        providerConfig: { kind: 'claude', command: 'claude' },
+        providerType: 'cli',
+      }).allowed,
+      false,
+      'relative ../ from symlinked cwd checks real sibling policy'
+    );
+
     // File symlinks need admin / Developer Mode on Windows: test them where they can be created
     let fileLink = path.join(outside, 'link.ts');
     try {
@@ -541,7 +584,23 @@ test('policy: symlinks and junctions cannot hide a protected folder', () => {
       if (e.code !== 'EPERM') throw e;
       fileLink = null;
     }
-    if (fileLink) assert.equal(ask({ cwd: outside, extraPaths: ['link.ts'] }).allowed, false, 'file symlink');
+    if (fileLink) {
+      assert.equal(ask({ cwd: outside, extraPaths: ['link.ts'] }).allowed, false, 'file symlink');
+      assert.equal(findProjectPolicies(fileLink).length, 2, 'findProjectPolicies resolves file symlinks directly');
+
+      // Dangling `.ai-team.json` symlink must fail closed rather than silently disappearing
+      const danglingDir = path.join(root, 'dangling');
+      fs.mkdirSync(danglingDir);
+      fs.symlinkSync(path.join(root, 'does-not-exist.json'), path.join(danglingDir, '.ai-team.json'), 'file');
+      const danglingRes = ask({ cwd: danglingDir });
+      assert.equal(danglingRes.allowed, false, 'dangling policy symlink fails closed');
+      assert.match(danglingRes.reason, /fail-closed/i);
+    }
+
+    // root:true must stop BOTH the link walk and the realpath walk (prevents macOS /var -> /private/var and Windows 8.3 short-path leaks)
+    fs.writeFileSync(path.join(secret, '.ai-team.json'), JSON.stringify({ root: true }));
+    assert.equal(findProjectPolicies(dirLink).length, 1, 'root:true stops realpath walk too');
+    assert.equal(ask({ cwd: dirLink }).allowed, true, 'parent policy above root:true stays ignored through link');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
