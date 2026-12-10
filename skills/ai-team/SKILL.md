@@ -38,7 +38,7 @@ Workers are slow: `review`/`ask` can take up to 5 minutes and `delegate` up to 1
 **Before calling `run-cli` or `run-api batch`, raise your shell tool's timeout to at least 10 minutes (600000 ms) or run the command in the background** and wait for it. Many hosts default to ~2 minutes and will kill the worker mid-run. If a worker itself times out (exit `124`), split the task or pass `--timeout-ms`.
 
 ## Compliance & Safety Guardrails
-- **Project policy (`.ai-team.json`)**: `run-cli` and `run-api` enforce every `.ai-team.json` from the working directory up to the filesystem root (and the main checkout of a git worktree). If a call exits with code **`43` (`[POLICY_BLOCKED]`)**, respect the block immediately: do not retry with another provider, `--cwd`, inline file contents, curl, or any other route. Tell the user what was blocked.
+- **Project policy (`.ai-team.json`)**: `run-cli` and `run-api` enforce every `.ai-team.json` from the working directory up to the filesystem root (and the main checkout of a git worktree); `run-cli` also enforces policies in subfolders of `--cwd`. Run `{{AI_TEAM_CLI}} policy --cwd <dir>` to see which apply. If a call exits with code **`43` (`[POLICY_BLOCKED]`)**, respect the block immediately: do not retry with another provider, `--cwd`, inline file contents, curl, or any other route. Tell the user what was blocked.
 - **Pre-delegation checkpoint**: Check `git status` before delegating writes; make sure uncommitted changes have a safe checkpoint.
 - **Write boundaries**: Default API workers to new files or non-core directories (`tests/`, `locales/`, `mocks/`). Never let two agents edit the same file concurrently; isolate overlapping edits in a `git worktree`.
 

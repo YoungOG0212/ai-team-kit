@@ -415,3 +415,93 @@ test('installer: bakes --host per runtime, writes marker, Codex legacy dir is op
     fs.rmSync(fakeHome, { recursive: true, force: true });
   }
 });
+
+/* ------------------------------------------------------ policy: CLI identity and scope ------------------------------------------------------ */
+
+function writeCliConfig(cfgDir, providers, defaultCliProvider) {
+  fs.writeFileSync(
+    path.join(cfgDir, 'config.json'),
+    JSON.stringify({
+      activeProfile: 'p',
+      profiles: { p: { defaultCliProvider, cliProviders: providers, apiProviders: {} } },
+    })
+  );
+}
+
+test('policy: renaming a CLI provider cannot escape blockedProviders or spoof allowedProviders', () => {
+  const dir = tmpDir('ai-team-cli-id-');
+  try {
+    const check = (policy, providerName, providerConfig) => {
+      fs.writeFileSync(path.join(dir, '.ai-team.json'), JSON.stringify(policy));
+      return checkProviderPolicy({ cwd: dir, providerName, providerConfig, providerType: 'cli' });
+    };
+
+    // blockedProviders lists the CLI tool; a renamed provider of that kind is still blocked
+    const renamed = check({ blockedProviders: ['claude'] }, 'my-reviewer', { kind: 'claude', command: 'claude' });
+    assert.equal(renamed.allowed, false);
+    assert.match(renamed.reason, /blockedProviders/);
+
+    // A claude CLI renamed to an allowed name does not pass: CLI providers are matched by kind
+    const spoofed = check({ allowedProviders: ['codex'] }, 'codex', { kind: 'claude', command: 'claude' });
+    assert.equal(spoofed.allowed, false);
+    assert.match(spoofed.reason, /kind "claude"/);
+
+    // Listing the kind allows every provider of that kind, whatever its name
+    const byKind = check({ allowedProviders: ['copilot'] }, 'copilot-reviewer', { kind: 'copilot', command: 'copilot' });
+    assert.equal(byKind.allowed, true);
+
+    // kind defaults to the provider name, as in run-cli
+    const implicit = check({ allowedProviders: ['codex'] }, 'codex', { command: 'codex' });
+    assert.equal(implicit.allowed, true);
+
+    // A known CLI binary that does not match the declared kind is refused
+    const mismatch = check({ allowedProviders: ['codex'] }, 'codex', { kind: 'codex', command: 'C:\\tools\\claude.exe' });
+    assert.equal(mismatch.allowed, false);
+    assert.match(mismatch.reason, /does not match kind/);
+
+    // API providers keep name matching
+    const api = check({ allowedProviders: ['ollama'] }, 'ollama', { baseUrl: 'http://127.0.0.1:11434/v1' });
+    assert.equal(api.allowed, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('policy: a directory in extraPaths is checked itself, not only its parent', () => {
+  const dir = tmpDir('ai-team-dirpath-');
+  try {
+    fs.mkdirSync(path.join(dir, 'secret'));
+    fs.writeFileSync(path.join(dir, 'secret', '.ai-team.json'), JSON.stringify({ blockedProviders: ['deepseek'] }));
+    const res = checkProviderPolicy({ cwd: dir, extraPaths: ['secret'], providerName: 'deepseek', providerConfig: DEEPSEEK });
+    assert.equal(res.allowed, false);
+    assert.match(res.reason, /blockedProviders/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('run-cli: review --path and nested policies below --cwd are enforced', { skip: !hasGit() && 'git not installed' }, () => {
+  const cfgDir = tmpDir('ai-team-cfg-');
+  const repo = tmpDir('ai-team-nested-');
+  try {
+    writeCliConfig(cfgDir, { fake: { kind: 'claude', command: process.execPath } }, 'fake');
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    fs.mkdirSync(path.join(repo, 'secret'));
+    fs.writeFileSync(path.join(repo, 'secret', 'key.ts'), 'export const k = 1;\n');
+    // Uncommitted and untracked on purpose: it must still apply
+    fs.writeFileSync(path.join(repo, 'secret', '.ai-team.json'), JSON.stringify({ blockedProviders: ['claude'] }));
+
+    withEnv({ AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_HOST: undefined, AI_TEAM_PROFILE: undefined }, () => {
+      // The CLI agent can read everything under --cwd, so a policy in any subfolder applies
+      assert.equal(runCliMain(['status', '--cwd', repo]), 43);
+      assert.equal(runCliMain(['review', '--cwd', repo, '--path', 'secret']), 43);
+    });
+
+    const { findNestedPolicyFiles } = require('../lib/policy.cjs');
+    const nested = findNestedPolicyFiles(repo).map((p) => path.relative(repo, p).replace(/\\/g, '/'));
+    assert.deepEqual(nested, ['secret/.ai-team.json']);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
