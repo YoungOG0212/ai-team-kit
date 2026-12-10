@@ -8,7 +8,7 @@ const path = require('node:path');
 
 const { buildDefaultConfig, getActiveProfile } = require('../lib/config.cjs');
 const { isLocalUrl, checkProviderPolicy } = require('../lib/policy.cjs');
-const { isQuotaError, buildProviderCommand, EXCLUDE_DIFF_SPECS } = require('../lib/run-cli.cjs');
+const { isQuotaError, buildProviderCommand, stageTempFile, EXCLUDE_DIFF_SPECS } = require('../lib/run-cli.cjs');
 const {
   stripOuterCodeFences,
   isApiQuotaError,
@@ -142,24 +142,67 @@ test('config: getActiveProfile resolves default, work, work-copilot and throws o
   assert.throws(() => getActiveProfile(cfg, 'nonexistent'), /Unknown profile/);
 });
 
-test('run-cli: buildProviderCommand supports copilot read-only review/ask and delegate with model switching', () => {
+function hasFlagPair(args, flag, value) {
+  for (let i = 0; i < args.length - 1; i++) {
+    if (args[i] === flag && args[i + 1] === value) return true;
+  }
+  return false;
+}
+
+test('run-cli: buildProviderCommand supports copilot status/review/ask/delegate with strict flag pairs', () => {
+  // status should NOT pass providerCfg.defaultModel (avoid burning premium requests)
+  const st = buildProviderCommand('copilot', 'status', {
+    providerCfg: { defaultModel: 'gpt-5' },
+  });
+  assert.equal(st.args.includes('--model'), false);
+
+  // review & ask deny both write and shell
   const rev = buildProviderCommand('copilot', 'review', {
     prompt: 'Review patch',
     providerCfg: { defaultModel: 'gpt-5' },
   });
-  assert.ok(rev.args.includes('--deny-tool'));
-  assert.ok(rev.args.includes('write'));
-  assert.ok(rev.args.includes('shell'));
-  assert.ok(rev.args.includes('--model'));
-  assert.ok(rev.args.includes('gpt-5'));
+  assert.equal(hasFlagPair(rev.args, '--deny-tool', 'write'), true);
+  assert.equal(hasFlagPair(rev.args, '--deny-tool', 'shell'), true);
+  assert.equal(hasFlagPair(rev.args, '--model', 'gpt-5'), true);
 
+  const ask = buildProviderCommand('copilot', 'ask', {
+    prompt: 'Explain architecture',
+    providerCfg: { defaultModel: 'gpt-4.1' },
+  });
+  assert.equal(hasFlagPair(ask.args, '--deny-tool', 'write'), true);
+  assert.equal(hasFlagPair(ask.args, '--deny-tool', 'shell'), true);
+
+  // delegate must explicitly allow write and deny shell
   const del = buildProviderCommand('copilot', 'delegate', {
     prompt: 'Implement button',
     model: 'claude-sonnet-4.5',
     providerCfg: { defaultModel: 'gpt-4.1' },
   });
-  assert.equal(del.args.includes('--deny-tool'), false);
-  assert.ok(del.args.includes('claude-sonnet-4.5'));
+  assert.equal(hasFlagPair(del.args, '--allow-tool', 'write'), true);
+  assert.equal(hasFlagPair(del.args, '--deny-tool', 'shell'), true);
+  assert.equal(hasFlagPair(del.args, '--model', 'claude-sonnet-4.5'), true);
+});
+
+test('run-cli: stageTempFile safely writes, rejects non-directory .ai, and cleans up', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-team-stage-'));
+  try {
+    const staged = stageTempFile(tmp, 'review-diff', '.patch', '+const a = 1;\n');
+    assert.equal(fs.existsSync(staged.fullPath), true);
+    assert.match(staged.relPath, /^\.ai\/review-diff-/);
+    staged.cleanup();
+    assert.equal(fs.existsSync(staged.fullPath), false);
+
+    // Non-directory `.ai` file must throw instead of silently proceeding
+    const tmpBad = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-team-stage-bad-'));
+    try {
+      fs.writeFileSync(path.join(tmpBad, '.ai'), 'not a dir', 'utf8');
+      assert.throws(() => stageTempFile(tmpBad, 'review-diff', '.patch', 'x'), /not a regular directory/);
+    } finally {
+      fs.rmSync(tmpBad, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test('helpers: quota detection, reasoning models, fence extraction, lockfile globs, batch paths', () => {
