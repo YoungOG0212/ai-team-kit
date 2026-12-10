@@ -273,6 +273,17 @@ test('api: hard quota (402 / insufficient balance) exits 42 immediately; persist
   assert.equal(parseRetryAfterMs(null), 5000);
 });
 
+test('api: HTTP 200 with non-object JSON body (e.g. null) fails instead of succeeding with empty output', async () => {
+  await withMockApi(
+    (req, res) => reply(res, 200, null),
+    async ({ proj }) => {
+      const out = path.join(proj, 'should-not-exist.txt');
+      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--out', out]), 1);
+      assert.equal(fs.existsSync(out), false);
+    }
+  );
+});
+
 test('api: batch warms the prefix cache with one request first, and --skip-existing resumes', async () => {
   let inFlight = 0;
   let maxInFlightDuringFirst = 0;

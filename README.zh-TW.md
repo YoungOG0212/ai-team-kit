@@ -78,6 +78,33 @@ node bin/cli.cjs install
 4. **透過你的 AI 使用，不用自己下指令。** 在專案裡打開 Claude Code、Codex、Cursor 等工具，直接用白話說，例如「*請另一個 AI 審查我的改動*」或「*用便宜的 API 幫 src/utils 寫單元測試*」，已安裝的 Skill 會自己選指令。
 5. **公司專案？** 在專案根目錄放一個 `.ai-team.json`（見[專案級合規護欄](#專案級合規護欄ai-teamjson)），再用 `node bin/cli.cjs policy --cwd <專案>` 確認有生效。
 
+### 實際範例：異廠交叉審查怎麼跑
+
+以下是本專案一次真實的協作流程——主控（Antigravity / Google）剛重構完 `lib/run-api.cjs`，你只用白話說一句：「*合併前請另一家 AI 幫我審查這次重構。*」
+
+1. **主控 Agent 自動呼叫 `run-cli review`**（Skill 內已自動帶入 `--host antigravity`）：
+   ```bash
+   node ~/.config/ai-team-kit/runtime/bin/cli.cjs --host antigravity run-cli review \
+     --cwd /path/to/ai-team-kit \
+     --focus "確認重構前後的行為完全等價"
+   ```
+2. **Claude Code（Anthropic）以唯讀模式審查 git diff**，揪出主控自己漏掉的邊界回歸：
+   ```text
+   找到 1 個實質行為改變，其餘重構與原本行為一致。
+
+   ## Finding
+   1. HTTP 200 回傳 `null` 時，現在會被當成「空內容成功」而不是錯誤。
+      （`lib/run-api.cjs`：`json.choices` 被改成了 `json?.choices`。）
+      - 改前：代理伺服器回傳 HTTP 200 + `null` 會拋出 TypeError，worker 回報失敗。
+      - 改後：回傳 `{ content: '', finishReason: 'stop' }`，搭配 `--out` 可能會寫出空檔卻回 exit 0。
+      - 最小修法：讀取 `json.choices` 前先明確拒絕非物件的 JSON body。
+   ```
+3. **主控修正問題並補上單元測試**。事後執行 `ai-team-kit runs` 可以看到精簡紀錄（完全不存程式碼或提示詞）：
+   ```text
+   time                 command         provider  model  result  time taken
+   2026-12-10 18:11:26  run-cli review  claude    -      ok      57.7s
+   ```
+
 ---
 
 ## 常用指令
