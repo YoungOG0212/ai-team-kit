@@ -262,3 +262,19 @@ test('installer: copies stable runtime dir, substitutes CLI path, and rejects un
     fs.rmSync(fakeHome, { recursive: true, force: true });
   }
 });
+
+test('meta: every tests/*.test.cjs file is registered in package.json scripts.test', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+  const script = String(pkg.scripts?.test || '');
+  const testFiles = fs
+    .readdirSync(__dirname)
+    .filter((name) => name.endsWith('.test.cjs'))
+    .sort();
+  assert.ok(testFiles.length >= 5);
+  for (const file of testFiles) {
+    assert.ok(
+      script.includes(`tests/${file}`),
+      `tests/${file} is missing from package.json scripts.test — CI will skip it`
+    );
+  }
+});
