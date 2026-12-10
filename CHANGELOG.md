@@ -2,6 +2,15 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [1.4.0] - 2026-12-10
+
+### Added
+- **Run log (`runs.jsonl`)**: every `run-cli` / `run-api` call appends one line to `<configDir>/runs.jsonl` with command, provider, model, exit code, duration, token usage and project folder name. Prompts, file contents and answers are never written. Rolls over at 5 MB. Off with `"logRuns": false` or `AI_TEAM_NO_LOG=1`.
+- **`ai-team-kit runs`**: shows the last runs from the log (`--limit`, `--json`). `doctor` now also shows where the log is, whether it is on and how many runs it holds.
+- **`ai-team-kit eval`**: runs a JSON suite of your own test cases against one or more targets (`api:<name>` / `cli:<name>`) through the normal worker path (policies apply, read-only modes only), checks `contains` / `notContains` / `regex` / `json` / `maxDurationMs`, prints a pass/fail table per model, logs one line per case and saves every answer with `--out`. Suites are validated strictly.
+- **`--no-subagents` / `"allowSubagents": false`**: denies Claude Code's subagent tool (`Task` / `Agent`) for a worker. Codex and Copilot have no equivalent; the kit prints `[SUBAGENT_WARN]`.
+- **README "Your First 5 Minutes"** (English and Traditional Chinese).
+
 ## [1.3.1] - 2026-12-10
 
 ### Fixed

@@ -8,6 +8,8 @@ const { runCliMain } = require('../lib/run-cli.cjs');
 const { runApiMain } = require('../lib/run-api.cjs');
 const { installKit, uninstallKit, detectEnvironment } = require('../lib/installer.cjs');
 const { runDoctor, formatDoctorReport } = require('../lib/doctor.cjs');
+const { startRun, finishRun, readRuns, formatRuns, getRunsPath } = require('../lib/runlog.cjs');
+const { runEvalMain } = require('../lib/eval.cjs');
 
 function printHelp() {
   console.log(`ai-team-kit — Portable multi-AI collaboration kit
@@ -24,8 +26,12 @@ Usage:
                                         Inspect every .ai-team.json policy that applies to <dir>
   ai-team-kit status [--profile <name>] [--json]
                                         Show detected CLIs, env vars, and active profile
-  ai-team-kit run-cli <status|review|ask|delegate> [--scope <path>] [--revert-out-of-scope] [--json] [flags...]
+  ai-team-kit run-cli <status|review|ask|delegate> [--scope <path>] [--revert-out-of-scope] [--no-subagents] [--json] [flags...]
   ai-team-kit run-api <status|chat|reason|batch> [--json] [flags...]
+  ai-team-kit eval --suite <file.json> [--target api:<name>|cli:<name>]... [--out <file>] [--json]
+                                        Run your own test cases against one or more models
+  ai-team-kit runs [--limit <n>] [--json]
+                                        Show the last runs from the local log (runs.jsonl)
 
 Global:
   --host <runtime>   Host agent runtime (claude, codex, antigravity, ...). Installed skills pass this
@@ -243,13 +249,34 @@ async function main() {
     return;
   }
 
-  if (cmd === 'run-cli') {
-    process.exitCode = runCliMain(argv.slice(1));
+  if (cmd === 'run-cli' || cmd === 'run-api') {
+    startRun(cmd, argv.slice(1));
+    let code = 1;
+    try {
+      code = cmd === 'run-cli' ? runCliMain(argv.slice(1)) : await runApiMain(argv.slice(1));
+    } finally {
+      finishRun(code);
+    }
+    process.exitCode = code;
     return;
   }
 
-  if (cmd === 'run-api') {
-    process.exitCode = await runApiMain(argv.slice(1));
+  if (cmd === 'eval') {
+    process.exitCode = await runEvalMain(argv.slice(1));
+    return;
+  }
+
+  if (cmd === 'runs') {
+    const rest = argv.slice(1);
+    const limitRaw = readFlagValue(rest, '--limit');
+    const limit = limitRaw ? parseInt(limitRaw, 10) : 20;
+    const rows = readRuns(Number.isFinite(limit) ? limit : 20);
+    if (rest.includes('--json')) {
+      console.log(JSON.stringify({ ok: true, exitCode: 0, file: getRunsPath(), runs: rows }));
+    } else {
+      console.log(formatRuns(rows));
+    }
+    process.exitCode = 0;
     return;
   }
 
