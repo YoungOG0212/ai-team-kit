@@ -4,29 +4,31 @@
 
 一套可攜式、零外部依賴的多 AI Agent 協作套件，支援 **Antigravity**、**Claude Code**、**Codex**、**Cursor**、**OpenCode**、**Windsurf**、**Cline**、**GitHub Copilot**，以及任何相容 `~/.agents/skills/` Agent Skills 標準的開發環境。
 
-> **白話簡介**：平常只靠單一 AI 做所有事，容易遇到高階額度燒太快、自己審自己漏看盲點、跑到一半沒額度斷線、帶去公司用又怕誤傳機密的問題。`ai-team-kit` 讓你當下打開的任何一個 AI 自動成為**專案總管**——把核心難題交給高階模型、重複量大的工作分派給平價 API、強制由**不同廠牌 AI 交叉審查**、遇額度上限自動同級替補，並在公司機密專案加上防外送門禁。
+> **白話簡介**：平常只靠單一 AI 做所有事，容易遇到高階額度燒太快、自己審自己漏看盲點、跑到一半沒額度斷線、帶去公司用又怕誤傳機密的問題。`ai-team-kit` 讓你當下打開的任何一個 AI 自動成為**專案總管**——把核心難題交給高階模型、重複量大的工作分派給平價 API、自動優先由**不同廠牌 AI 交叉審查**、妥善處理重試與額度交接，並在公司機密專案加上防外送門禁。
 
 ---
 
 ## 核心功能
 
 - **零依賴 & 全跨平台**：純 Node.js（≥ 18），完整支援 Windows（PowerShell 5.1+ / CMD）、macOS 與 Linux（GitHub Actions CI 橫跨三平台 × Node 18/20/22）。
-- **設定檔驅動（`personal` / `work` / `work-copilot`）**：將通用的協作技能與本機 CLI、API 端點、環境變數徹底分離（`~/.config/ai-team-kit/config.json`），換電腦或進公司只需切換 Profile。
+- **設定檔驅動（`personal` / `work` / `work-copilot`）**：將通用的協作技能與本機 CLI、API 端點、環境變數徹底分離（`~/.config/ai-team-kit/config.json`），換電腦或進公司只需切換 Profile。*註：Profile 僅負責切換預設 Provider，真正的企業合規阻擋由 `.ai-team.json` 執行。*
 - **企業合規護欄（`.ai-team.json`）**：在啟動任何 CLI 或發出任何 HTTP 請求*之前*，硬性阻擋未授權或外部 Provider（回傳 `exit 43`、`[POLICY_BLOCKED]`）。採嚴格 schema 驗證，欄位拼錯或型別錯誤一律 fail-closed 拒放。
-- **強制異廠交叉審查（不自審）**：安裝時會將目前宿主工具寫進 `--host <runtime>`，執行 `run-cli review` 時自動挑選**不同廠牌**的審查者（絕不讓 Claude 審 Claude）。
+- **異廠交叉審查（自動優先）**：當主控廠牌可辨識時（Antigravity、Claude Code、Codex、Gemini），執行 `run-cli review` 會自動切換為設定檔裡**不同廠牌**的審查者；若找不到其他廠牌 CLI，或透過 `--provider` 明確指定同廠牌審查者，則印出 `[SELF_REVIEW_WARNING]` 警示後繼續執行（不硬擋）。若主控為多模型宿主（如 Cursor、Copilot），請手動指定 `--provider` 或設定 `AI_TEAM_HOST`。
 - **效能與 Token 節約**：
   - OpenAI 相容 API 的 `batch` 模式支援 `--context-file`，把共用型別/範本固定在 `system` 前綴，並先單獨送出第 1 檔暖機，最大化命中 **Prefix Cache**（例如 DeepSeek Context Cache）。
   - 審查支援 `review --path` 精準限定目錄、自動排除任意層級的 lockfile 與 minified 檔案、內建 256 KB diff 上限與只讀 `--max-turns` 輪數限制。
   - Windows 上透過 `reg.exe` 直接讀取使用者環境變數（約 15ms，避開 PowerShell 約 400ms 冷啟動）。
-- **同級額度替補（`exit 42`）**：暫時性 `429` 限流會依 `Retry-After` 自動重試、`5xx` 自動重試一次；真正的額度/餘額不足（`402`、`insufficient_quota`）立刻中止回傳 `exit 42`。中斷的批次任務可用 `--skip-existing` 續跑。
+- **自動重試 & 主控協調同級額度替補（`exit 42`）**：
+  - **Worker 自動重試**：`run-api` 遇到暫時性 `429` 限流最多自動重試 2 次（依 `Retry-After`，上限 30 秒）、`5xx` 自動重試 1 次；硬性額度/餘額不足（`402`、`insufficient_quota`）立刻中止並回傳 `exit 42`，`429` 重試耗盡仍失敗時也會回傳 `exit 42`。中斷的批次任務可用 `--skip-existing` 續跑。
+  - **主控同級替補**：收到 `exit 42` 時，由**主控 Agent** 依 `ai-team` Skill 規則切換至同等級備援模型（或寫入 `.ai/HANDOFF.md` 暫停），不會由底層默默降級犧牲品質。
 
 ---
 
 ## 誰當主控？怎麼自動分工？
 
-- **主控（總管）**：**你當下正在對話的 AI 就是主控**（安裝時已自動綁定 `--host antigravity` / `--host claude` / `--host copilot` 等名牌）。
+- **主控（總管）**：**你當下正在對話的 AI 就是主控**（安裝時已自動綁定對應的 `--host`，例如 `--host antigravity`、`--host claude`）。
 - **任務分流**：主控依 `ai-team` 分工手冊自動判斷——小改動自己做完；前端 UI 與複雜核心交給 `cli-worker`（高階主力）；大量單元測試、重複 CRUD/型別、Mock、i18n 交給 `api-worker`（低成本 API）；最後由主控整合、跑測試與補文件。
-- **品質審查**：跑 `review` 時，腳本自動比對主控與各 Provider 的廠牌（`vendor`），跳過同廠牌並改選不同廠牌審查。
+- **品質審查**：當主控廠牌可辨識時，跑 `review` 會自動比對廠牌（`vendor`）並改選不同廠牌審查；多模型宿主則可透過 `--provider` 指定異廠審查者。
 
 ---
 
@@ -120,6 +122,8 @@ Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推�
 - 當任何政策生效時，一律禁止使用 `--base-url` 覆蓋目標網址。
 
 任何被政策攔截的呼叫都會立刻結束並回傳退出碼 **`43`（`[POLICY_BLOCKED]`）**。
+
+> **Profile 不等於合規政策**：切換到 `work` 或 `work-copilot` 只會改變預設 Provider（例如 `work` 預設仍包含外部 CLI `claude`），不會自動封鎖外送。若要在公司專案啟用硬性阻擋，務必搭配 `.ai-team.json`。另請注意：`allowExternalApi: false` 一律阻擋所有 CLI Provider，即使列在 `allowedProviders` 也不會放行；若專案允許特定外部 CLI，請設 `allowExternalApi: true` 並搭配 `allowedProviders` 白名單。
 
 > **這是安全帶，不是物理鎖。** 此政策能硬性攔截 `ai-team-kit` 自身的所有 Worker 並約束 Agent 遵守規範，但無法防止人為或 Agent 直接把檔案貼進對話框或用 `curl` 外送。如需最高等級隔離，請搭配公司網路層防火牆使用。
 

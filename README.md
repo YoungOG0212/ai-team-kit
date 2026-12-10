@@ -4,19 +4,21 @@
 
 Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **Windsurf**, **Cline**, **GitHub Copilot**, and any runtime supporting the `~/.agents/skills/` Agent Skills standard.
 
-> **In plain terms:** Instead of relying on one AI to do everything (expensive, prone to self-review blind spots, breaks when hitting quota limits, and risky on company repos), `ai-team-kit` turns whichever AI you open into a **project lead** that delegates complex work to strong models, offloads repetitive bulk work to low-cost APIs, enforces **cross-vendor code review**, handles quota fallbacks cleanly, and blocks unauthorized external API calls on confidential projects.
+> **In plain terms:** Instead of relying on one AI to do everything (expensive, prone to self-review blind spots, breaks when hitting quota limits, and risky on company repos), `ai-team-kit` turns whichever AI you open into a **project lead** that delegates complex work to strong models, offloads repetitive bulk work to low-cost APIs, prioritizes **cross-vendor code review**, handles retries and quota handoffs cleanly, and blocks unauthorized external API calls on confidential projects.
 
 ## Key Features
 
 - **Zero Dependencies & Cross-Platform**: Pure Node.js (>= 18), works on Windows (PowerShell 5.1+ / CMD), macOS, and Linux (CI runs all three).
-- **Config-Driven Profiles (`personal` / `work`)**: Decouples portable skills from machine-local CLIs, endpoints, and API keys (`~/.config/ai-team-kit/config.json`).
+- **Config-Driven Profiles (`personal` / `work` / `work-copilot`)**: Decouples portable skills from machine-local CLIs, endpoints, and API keys (`~/.config/ai-team-kit/config.json`). *Note: Profiles only select default providers; compliance blocking is enforced by `.ai-team.json`.*
 - **Enterprise Compliance Guardrails (`.ai-team.json`)**: Hard-blocks unapproved or external providers (`exit 43`, `[POLICY_BLOCKED]`) *before* any CLI spawn or HTTP call. Strict schema — typos fail closed.
-- **Cross-Vendor Review, Enforced**: Installed skills tell the CLI which runtime is the host, so `run-cli review` automatically picks a reviewer from a different vendor (never Claude reviewing Claude).
+- **Cross-Vendor Review (Auto-Preferred)**: When the host vendor is identifiable (Antigravity, Claude Code, Codex, Gemini), `run-cli review` automatically switches to a different-vendor reviewer if configured, and prints `[SELF_REVIEW_WARNING]` (without blocking) if none is available or if `--provider` explicitly picks a same-vendor reviewer. For multi-model hosts (e.g. Cursor, Copilot), pass `--provider` or set `AI_TEAM_HOST`.
 - **Token & Latency Optimizations**:
   - OpenAI-compatible `batch` mode with `--context-file` pinned to the `system` prefix to maximize **Prefix Caching** (e.g. DeepSeek Context Cache), with a one-request warm-up before fan-out.
   - Scoped `review --path`, automatic lockfile/minified bundle exclusion, a 256 KB diff cap, and read-only `--max-turns` caps.
   - Fast Windows User environment variable lookup via `reg.exe` (~15ms vs ~400ms PowerShell startup).
-- **Tier-Matched Quota Fallback (`exit 42`)**: Transient `429` rate limits are retried (honoring `Retry-After`), `5xx` errors are retried once, and hard quota/balance errors (`402`, `insufficient_quota`) abort immediately. Interrupted batches resume with `--skip-existing`.
+- **Automatic Retry & Host-Coordinated Quota Fallback (`exit 42`)**:
+  - **Worker Automatic Retry**: `run-api` retries transient `429` rate limits up to 2 times (honoring `Retry-After`, capped at 30s) and retries `5xx` errors once. Hard quota/balance errors (`402`, `insufficient_quota`) abort immediately with `exit 42`, and a `429` that persists after retries also exits `42`. Interrupted batches resume with `--skip-existing`.
+  - **Host Tier-Matched Fallback**: On `exit 42`, the host agent follows the `ai-team` skill rules to switch to a same-tier alternative (or pause via `.ai/HANDOFF.md`) rather than silently downgrading model quality.
 
 ## Quick Start
 
@@ -102,6 +104,8 @@ How it is enforced:
 - `--base-url` overrides are rejected while any policy is active.
 
 Any blocked call exits with code `43` (`[POLICY_BLOCKED]`).
+
+> **Profiles are not policies:** Switching to `work` or `work-copilot` only changes default providers (for example, `work` still includes the external `claude` CLI by default). To enforce hard blocking on company repositories, always pair it with `.ai-team.json`. Note also that `allowExternalApi: false` always blocks CLI providers even if they appear in `allowedProviders` — if a repo permits a specific external CLI, use `allowExternalApi: true` together with `allowedProviders`.
 
 > **It is a seatbelt, not a lock.** The policy stops the kit's own workers and tells agents to respect the block, but it cannot stop an agent (or a human) that pastes file contents into a prompt or calls an API with `curl`. Pair it with network-level controls if you need a hard security boundary.
 
