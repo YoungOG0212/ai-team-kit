@@ -1,6 +1,10 @@
 # ai-team-kit
 
+**English** | [繁體中文](./README.zh-TW.md)
+
 Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **Windsurf**, **Cline**, **GitHub Copilot**, and any runtime supporting the `~/.agents/skills/` Agent Skills standard.
+
+> **In plain terms:** Instead of relying on one AI to do everything (expensive, prone to self-review blind spots, breaks when hitting quota limits, and risky on company repos), `ai-team-kit` turns whichever AI you open into a **project lead** that delegates complex work to strong models, offloads repetitive bulk work to low-cost APIs, enforces **cross-vendor code review**, handles quota fallbacks cleanly, and blocks unauthorized external API calls on confidential projects.
 
 ## Key Features
 
