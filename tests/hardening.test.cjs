@@ -665,3 +665,41 @@ test('policy: symlinks and junctions cannot hide a protected folder', () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('policy: subfolder policies outside git or git-ignored are found by the folder scan', { skip: !hasGit() && 'git not installed' }, () => {
+  const root = tmpDir('ai-team-scan-');
+  try {
+    // Not a git repo at all
+    const plain = path.join(root, 'plain');
+    fs.mkdirSync(path.join(plain, 'secret'), { recursive: true });
+    fs.writeFileSync(path.join(plain, 'secret', '.ai-team.json'), JSON.stringify({ blockedProviders: ['claude'] }));
+    assert.deepEqual(findNestedPolicyFiles(plain), [path.join(plain, 'secret', '.ai-team.json')]);
+
+    // A git repo where the protected folder is git-ignored (where secrets usually live)
+    const repo = path.join(root, 'repo');
+    fs.mkdirSync(path.join(repo, 'secret'), { recursive: true });
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    fs.writeFileSync(path.join(repo, '.gitignore'), 'secret/\n');
+    fs.writeFileSync(path.join(repo, 'secret', '.ai-team.json'), JSON.stringify({ blockedProviders: ['claude'] }));
+    assert.deepEqual(findNestedPolicyFiles(repo), [path.join(repo, 'secret', '.ai-team.json')]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('policy: a truncated folder scan warns instead of passing silently', () => {
+  const root = tmpDir('ai-team-budget-');
+  try {
+    for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(root, `f${i}`), '');
+    const warnings = [];
+    findNestedPolicyFiles(root, { maxEntries: 10, warn: (m) => warnings.push(m) });
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /\[POLICY_SCAN_TRUNCATED\]/);
+
+    const quiet = [];
+    findNestedPolicyFiles(root, { warn: (m) => quiet.push(m) });
+    assert.deepEqual(quiet, [], 'no warning when the scan finishes');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
