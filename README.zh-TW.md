@@ -21,7 +21,7 @@
 - **一鍵體檢（`doctor`）& 結構化 `--json` 輸出**：執行 `ai-team-kit doctor` 一次檢查 Node、設定檔、本機 runtime、各 Agent Skill 版本漂移、CLI/環境變數與目前目錄政策；核心指令皆支援 `--json` 輸出標準化信封。
 - **設定檔驅動（`personal` / `work` / `work-copilot`）**：將通用的協作技能與本機 CLI、API 端點、環境變數徹底分離（`~/.config/ai-team-kit/config.json`），換電腦或進公司只需切換 Profile。*註：Profile 僅負責切換預設 Provider，真正的企業合規阻擋由 `.ai-team.json` 執行。*
 - **企業合規護欄（`.ai-team.json`）**：在啟動任何 CLI 或發出任何 HTTP 請求*之前*，硬性阻擋未授權或外部 Provider（回傳 `exit 43`、`[POLICY_BLOCKED]`）。採嚴格 schema 驗證，欄位拼錯或型別錯誤一律 fail-closed 拒放。
-- **異廠交叉審查（自動優先）**：當主控廠牌可辨識時（Antigravity、Claude Code、Codex、Gemini），執行 `run-cli review` 會自動切換為設定檔裡**不同廠牌**的審查者；若找不到其他廠牌 CLI，或透過 `--provider` 明確指定同廠牌審查者，則印出 `[SELF_REVIEW_WARNING]` 警示後繼續執行（不硬擋）。若主控為多模型宿主（如 Cursor、Copilot），請手動指定 `--provider` 或設定 `AI_TEAM_HOST`。
+- **異廠交叉審查（絕不自產自審）**：當主控廠牌已知時（Antigravity、Claude Code、Codex、Gemini，或有帶 `--host-model` 的主控），`run-cli review` 會改用已安裝的**不同廠牌**審查者。找不到，或用 `--provider` 指定了同廠牌審查者時，會以 `[SELF_REVIEW_BLOCKED]`（exit 2）拒絕審查。多模型主控（Copilot、Cursor 等）必須帶 `--host-model <它正在用的模型>` 或 `--provider`。加上 `--allow-self-review` 可以在警告後放行。
 - **效能與 Token 節約**：
   - OpenAI 相容 API 的 `batch` 模式支援 `--context-file`，把共用型別/範本固定在 `system` 前綴，並先單獨送出第 1 檔暖機，最大化命中 **Prefix Cache**（例如 DeepSeek Context Cache）。
   - 審查支援 `review --path` 精準限定目錄、自動排除任意層級的 lockfile 與 minified 檔案、內建 256 KB diff 上限與只讀 `--max-turns` 輪數限制。
@@ -36,7 +36,7 @@
 
 - **主控（總管）**：**你當下正在對話的 AI 就是主控**（安裝時已自動綁定對應的 `--host`，例如 `--host antigravity`、`--host claude`）。
 - **任務分流**：主控依 `ai-team` 分工手冊自動判斷——小改動自己做完；前端 UI 與複雜核心交給 `cli-worker`（高階主力）；大量單元測試、重複 CRUD/型別、Mock、i18n 交給 `api-worker`（低成本 API）；最後由主控整合、跑測試與補文件。
-- **品質審查**：當主控廠牌可辨識時，跑 `review` 會自動比對廠牌（`vendor`）並改選不同廠牌審查；多模型宿主則可透過 `--provider` 指定異廠審查者。
+- **品質審查**：跑 `review` 會比對廠牌（`vendor`），自動改選不同廠牌的審查者；多模型主控要帶 `--host-model`，工具才知道它是哪一家。
 
 ---
 
@@ -160,9 +160,19 @@ node bin/cli.cjs sessions
 
 ## 異廠交叉審查（Cross-Vendor Review）
 
-安裝到各個 Agent 的 Skill 都會在呼叫指令中帶入 `--host <runtime>`（例如 `~/.claude/skills` 內嵌 `--host claude`）。當主控廠牌已知（Claude Code → Anthropic、Codex → OpenAI、Antigravity → Google）且預設審查者屬於同一廠牌時，`run-cli review` 會自動切換為設定檔裡第一個**已安裝**的不同廠牌 `cliProviders` 並印出 `[CROSS_VENDOR]`；若找不到任何已設定且已安裝的不同廠牌工具，則會印出 `[SELF_REVIEW_WARNING]`（並列出有設定但沒安裝的 CLI，例如 `codex`），然後用預設審查者繼續執行。`doctor` 也會對有設定但沒安裝的 CLI 發出警告。
+安裝到各個 Agent 的 Skill 都會在呼叫指令中帶入 `--host <runtime>`（例如 `~/.claude/skills` 內嵌 `--host claude`）。當主控廠牌已知（Claude Code → Anthropic、Codex → OpenAI、Antigravity → Google）且預設審查者屬於同一廠牌時，`run-cli review` 會自動切換為設定檔裡第一個**已安裝**的不同廠牌 `cliProviders` 並印出 `[CROSS_VENDOR]`；若找不到任何已設定且已安裝的不同廠牌工具，則會以 `[SELF_REVIEW_BLOCKED]` 和 exit 2 拒絕審查，並列出有設定但沒安裝的 CLI（例如 `codex`）。用 `--provider` 明確指定同廠牌審查者，也會被同樣拒絕。`doctor` 也會對有設定但沒安裝的 CLI 發出警告。
+
+**多模型主控**（Copilot、Cursor、Windsurf、Cline、OpenCode）可以跑任何一家的模型，光看主控是誰判斷不出廠牌。它們要帶上自己正在用的模型，工具再從模型名稱判斷廠牌：
+
+```bash
+node bin/cli.cjs --host copilot run-cli review --host-model claude-sonnet-4.5 --path src/api
+```
+
+也可以用環境變數 `AI_TEAM_HOST_MODEL`。這類主控沒帶 `--host-model`（也沒用 `--provider` 指定審查者）時，審查會被拒絕，因為沒人能確定是不是自產自審。加上 `--allow-self-review` 會把這些拒絕改成 `[SELF_REVIEW_WARNING]` 警告後繼續；只在你明確接受同廠牌審查時使用。
 
 Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推斷（支援像 Copilot 這樣單一 CLI 切換多廠模型的工具：`claude-*` → anthropic、`gpt-*`/`o*` → openai、`gemini-*` → google），最後依 `kind` 推斷。也可以透過 `--host <runtime>` 或環境變數 `AI_TEAM_HOST` 手動指定。
+
+**Copilot 的模型名稱**要看 Copilot 方案：公司方案能用的模型，個人方案不一定有，反過來也一樣。用到不能用的模型時，會以 `[MODEL_UNAVAILABLE]` 失敗。`doctor` 會提醒每一個「指定了模型、但還沒在這個帳號上確認過」的 Copilot provider；實際跑成功之後，在該 provider 加上 `"modelVerified": true` 就不會再提醒。
 
 ---
 
