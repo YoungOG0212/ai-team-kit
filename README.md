@@ -14,7 +14,7 @@ Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, 
 ## Key Features
 
 - **Zero Dependencies & Cross-Platform**: Pure Node.js (>= 18), works on Windows (PowerShell 5.1+ / CMD), macOS, and Linux (CI runs all three).
-- **Hard Scope Audit (`delegate --scope`, `exit 44`)**: Snapshots git state before/after delegation, flags out-of-scope file edits (`[SCOPE_VIOLATION]`), and supports `--revert-out-of-scope` to restore unintended changes while keeping pre-existing dirty edits intact.
+- **Hard Scope Audit (`delegate --scope`, `exit 44`)**: Snapshots git state before/after delegation, flags out-of-scope file edits (`[SCOPE_VIOLATION]`), and supports `--revert-out-of-scope` to restore unintended changes while keeping pre-existing dirty edits intact. File names are matched literally (Next.js `app/[id]/` is safe). Edited git-ignored files such as `.env` are reported but never reverted (git has no copy of them); changes *inside* ignored folders (`node_modules/`, `dist/`) are not seen. If the worker changes `.git/config`, hooks or `info/attributes`, the audit stops before running git and reverts nothing.
 - **One-Command Health Check (`doctor`) & Structured `--json` Output**: Run `ai-team-kit doctor` to verify Node, config, runtime, installed skill versions, CLIs/env vars, and active policies; pass `--json` to any core command for deterministic machine-readable output.
 - **Config-Driven Profiles (`personal` / `work` / `work-copilot`)**: Decouples portable skills from machine-local CLIs, endpoints, and API keys (`~/.config/ai-team-kit/config.json`). *Note: Profiles only select default providers; compliance blocking is enforced by `.ai-team.json`.*
 - **Enterprise Compliance Guardrails (`.ai-team.json`)**: Hard-blocks unapproved or external providers (`exit 43`, `[POLICY_BLOCKED]`) *before* any CLI spawn or HTTP call. Strict schema — typos fail closed.
@@ -133,7 +133,7 @@ Any blocked call exits with code `43` (`[POLICY_BLOCKED]`).
 | `2` | Usage / configuration error (incl. oversized review diff) |
 | `42` | `[QUOTA_EXCEEDED]` — quota, balance, or a rate limit that survived retries |
 | `43` | `[POLICY_BLOCKED]` — refused by `.ai-team.json` |
-| `44` | `[SCOPE_VIOLATION]` — `run-cli delegate --scope` detected out-of-scope file modifications |
+| `44` | `[SCOPE_VIOLATION]` — `run-cli delegate --scope` detected out-of-scope file modifications. If the worker itself failed or timed out, its own code (`1`/`42`/`124`) is kept and the scope lines are still printed |
 | `124` | CLI worker timed out (raise with `--timeout-ms` or provider `timeoutMs`) |
 
 ## Development

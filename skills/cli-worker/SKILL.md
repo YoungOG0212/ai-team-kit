@@ -42,7 +42,7 @@ Always list exact allowed files and acceptance criteria in the prompt, and pass 
 ```bash
 {{AI_TEAM_CLI}} run-cli delegate --cwd "<project_path>" --prompt-file ".ai/task.txt" --scope "src/components" --max-turns 15
 ```
-After completion, check `git status` (if `--scope` was omitted) and run the tests yourself.
+After completion, read any `[SCOPE_VIOLATION]` / `[SCOPE_REVERTED]` / `[SCOPE_WARN]` lines (printed even when the worker failed or timed out), check `git status` yourself if `--scope` was omitted, and run the tests yourself. `--scope` reports edited git-ignored files such as `.env` but never reverts them, and cannot see changes inside ignored folders (`node_modules/`, `dist/`).
 
 ## Exit codes
 `0` ok · `1` error · `2` usage/config error (incl. oversized diff) · `42` `[QUOTA_EXCEEDED]` · `43` `[POLICY_BLOCKED]` (do not bypass) · `44` `[SCOPE_VIOLATION]` · `124` timeout
