@@ -534,8 +534,15 @@ test('policy: symlinks and junctions cannot hide a protected folder', () => {
     assert.equal(new Set(found).size, 2);
 
     // CLI workers can read the whole tree under `cwd`, so symlinks/junctions inside `cwd` must trigger protected policies too
-    const nestedViaLink = findNestedPolicyFiles(outside);
-    assert.ok(nestedViaLink.length >= 1, 'findNestedPolicyFiles discovers policies behind subfolder links');
+    const nestedViaLink = findNestedPolicyFiles(outside).map((p) => fs.realpathSync.native(p)).sort();
+    assert.deepEqual(
+      nestedViaLink,
+      [
+        fs.realpathSync.native(path.join(work, '.ai-team.json')),
+        fs.realpathSync.native(path.join(secret, '.ai-team.json')),
+      ].sort(),
+      'findNestedPolicyFiles discovers exact policies behind subfolder links'
+    );
     assert.equal(
       checkProviderPolicy({
         cwd: outside,
@@ -553,6 +560,36 @@ test('policy: symlinks and junctions cannot hide a protected folder', () => {
       'CLI-style nested policy scan blocks deepseek through subfolder junction'
     );
 
+    // Chained junctions (outside2/hop -> plain/hop2 -> secret) AND link into non-git parent (`work`) both catch nested policies
+    const plain = path.join(root, 'plain');
+    const outside2 = path.join(root, 'outside2');
+    const outside3 = path.join(root, 'outside3');
+    fs.mkdirSync(plain);
+    fs.mkdirSync(outside2);
+    fs.mkdirSync(outside3);
+    fs.symlinkSync(secret, path.join(plain, 'hop2'), 'junction');
+    fs.symlinkSync(plain, path.join(outside2, 'hop'), 'junction');
+    fs.symlinkSync(work, path.join(outside3, 'w'), 'junction');
+    assert.equal(
+      ask({ cwd: outside2, extraPaths: findNestedPolicyFiles(outside2) }).allowed,
+      false,
+      'chained junctions still discover protected policy'
+    );
+    const nonGitSub = path.join(work, 'subonly');
+    fs.mkdirSync(nonGitSub);
+    fs.writeFileSync(path.join(nonGitSub, '.ai-team.json'), JSON.stringify({ blockedProviders: ['claude'] }));
+    assert.equal(
+      checkProviderPolicy({
+        cwd: outside3,
+        extraPaths: findNestedPolicyFiles(outside3),
+        providerName: 'claude',
+        providerConfig: { kind: 'claude', command: 'claude' },
+        providerType: 'cli',
+      }).allowed,
+      false,
+      'junction to non-git parent folder still discovers nested subfolder policy'
+    );
+
     // Non-existent path beneath a symlinked directory still resolves its real ancestor's policy
     assert.equal(
       ask({ cwd: outside, extraPaths: ['dirlink/not-created-yet/file.ts'] }).allowed,
@@ -560,7 +597,7 @@ test('policy: symlinks and junctions cannot hide a protected folder', () => {
       'non-existent leaf under symlinked dir still enforces real ancestor policy'
     );
 
-    // Relative `../` from a symlinked cwd must also be checked from the real cwd (CLI chdir semantics)
+    // Relative `../` from a symlinked cwd AND mid-path `dirlink/../sibling` (POSIX OS traversal)
     const sibling = path.join(work, 'sibling');
     fs.mkdirSync(sibling);
     fs.writeFileSync(path.join(sibling, '.ai-team.json'), JSON.stringify({ blockedProviders: ['claude'] }));
@@ -575,6 +612,19 @@ test('policy: symlinks and junctions cannot hide a protected folder', () => {
       false,
       'relative ../ from symlinked cwd checks real sibling policy'
     );
+    if (process.platform !== 'win32') {
+      assert.equal(
+        checkProviderPolicy({
+          cwd: outside,
+          extraPaths: ['dirlink/../sibling/x.ts'],
+          providerName: 'claude',
+          providerConfig: { kind: 'claude', command: 'claude' },
+          providerType: 'cli',
+        }).allowed,
+        false,
+        'mid-path link/../sibling resolves via OS symlink traversal on POSIX'
+      );
+    }
 
     // File symlinks need admin / Developer Mode on Windows: test them where they can be created
     let fileLink = path.join(outside, 'link.ts');
