@@ -505,3 +505,44 @@ test('run-cli: review --path and nested policies below --cwd are enforced', { sk
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test('policy: symlinks and junctions cannot hide a protected folder', () => {
+  const root = tmpDir('ai-team-link-');
+  try {
+    const work = path.join(root, 'work');
+    const secret = path.join(work, 'secret');
+    const outside = path.join(root, 'outside');
+    fs.mkdirSync(secret, { recursive: true });
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(work, '.ai-team.json'), JSON.stringify({ blockedProviders: ['deepseek'] }));
+    fs.writeFileSync(path.join(secret, '.ai-team.json'), JSON.stringify({ allowedHosts: ['api.deepseek.com'] }));
+    fs.writeFileSync(path.join(secret, 'key.ts'), 'export const k = 1;\n');
+    // 'junction' needs no admin rights on Windows and is ignored (plain dir symlink) elsewhere
+    const dirLink = path.join(outside, 'dirlink');
+    fs.symlinkSync(secret, dirLink, 'junction');
+
+    const ask = (over) =>
+      checkProviderPolicy({ providerName: 'deepseek', providerConfig: DEEPSEEK, effectiveBaseUrl: DEEPSEEK.baseUrl, ...over });
+    assert.equal(ask({ cwd: outside }).allowed, true, 'unrelated folder stays allowed');
+    assert.equal(ask({ cwd: outside, extraPaths: ['dirlink/key.ts'] }).allowed, false, 'file reached through a dir link');
+    assert.equal(ask({ cwd: outside, extraPaths: ['dirlink'] }).allowed, false, 'review --path of a dir link');
+    assert.equal(ask({ cwd: dirLink }).allowed, false, '--cwd that is a dir link');
+
+    // The policy inside the linked folder is reported once, not once per route to it
+    const found = findProjectPolicies(dirLink).map((f) => fs.realpathSync.native(f.path));
+    assert.equal(found.length, 2);
+    assert.equal(new Set(found).size, 2);
+
+    // File symlinks need admin / Developer Mode on Windows: test them where they can be created
+    let fileLink = path.join(outside, 'link.ts');
+    try {
+      fs.symlinkSync(path.join(secret, 'key.ts'), fileLink, 'file');
+    } catch (e) {
+      if (e.code !== 'EPERM') throw e;
+      fileLink = null;
+    }
+    if (fileLink) assert.equal(ask({ cwd: outside, extraPaths: ['link.ts'] }).allowed, false, 'file symlink');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
