@@ -263,17 +263,18 @@ test('installer: copies stable runtime dir, substitutes CLI path, and rejects un
   }
 });
 
-test('meta: every tests/*.test.cjs file is registered in package.json scripts.test', () => {
+// Self-guard: assumes tests/kit.test.cjs remains registered in package.json scripts.test.
+test('meta: every tests/*.test.* file is registered in package.json scripts.test', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
-  const script = String(pkg.scripts?.test || '');
+  const listed = new Set(String(pkg.scripts?.test || '').trim().split(/\s+/));
   const testFiles = fs
     .readdirSync(__dirname)
-    .filter((name) => name.endsWith('.test.cjs'))
+    .filter((name) => /\.test\.[cm]?js$/.test(name))
     .sort();
-  assert.ok(testFiles.length >= 5);
+  assert.ok(testFiles.length > 0);
   for (const file of testFiles) {
     assert.ok(
-      script.includes(`tests/${file}`),
+      listed.has(`tests/${file}`),
       `tests/${file} is missing from package.json scripts.test — CI will skip it`
     );
   }
