@@ -5,7 +5,7 @@ All notable changes to `ai-team-kit` are documented in this file.
 ## [Unreleased]
 
 ### Removed
-- Removed `ai-team-kit eval` (`lib/eval.cjs`) to keep the toolkit focused on multi-AI delegation, cross-vendor review, and compliance guardrails. `runs.jsonl` and `ai-team-kit runs` remain for lightweight local execution history.
+- **BREAKING**: Removed `ai-team-kit eval` (`lib/eval.cjs`) to keep the toolkit focused on multi-AI delegation, cross-vendor review, and compliance guardrails. `runs.jsonl` and `ai-team-kit runs` remain for lightweight local execution history.
 
 ## [1.4.0] - 2026-12-10
 

@@ -18,23 +18,18 @@ function tmpDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-/** Mock OpenAI-compatible server: "good-model" answers well, "bad-model" does not. */
+/** Mock OpenAI-compatible server for runlog tests. */
 async function startMockApi() {
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
-      const { model, messages } = JSON.parse(body || '{}');
-      const prompt = (messages || []).map((m) => m.content).join('\n');
-      let content = 'I am not sure.';
-      if (model === 'good-model') {
-        content = prompt.includes('fizz') ? 'function fizzBuzz(n) { return n; }' : '{"answer": 42}';
-      }
+      const { model } = JSON.parse(body || '{}');
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
           model,
-          choices: [{ message: { content }, finish_reason: 'stop' }],
+          choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
           usage: { prompt_tokens: 12, completion_tokens: 5, total_tokens: 17, prompt_cache_hit_tokens: 8 },
         })
       );
@@ -56,7 +51,7 @@ function writeConfig(cfgDir, port, extra = {}) {
           defaultCliProvider: 'claude',
           defaultApiProvider: 'good',
           cliProviders: { claude: { kind: 'claude', command: 'claude' } },
-          apiProviders: { good: api('good-model'), bad: api('bad-model') },
+          apiProviders: { good: api('good-model') },
         },
       },
     })
