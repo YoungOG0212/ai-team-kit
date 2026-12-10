@@ -100,6 +100,13 @@ test('runs.jsonl: every run-api call is logged without the prompt, and logging c
     assert.ok(Number.isFinite(r.durationMs));
     assert.ok(!fs.readFileSync(path.join(cfgDir, 'runs.jsonl'), 'utf8').includes('TOP-SECRET-PROMPT'));
 
+    // doctor may exit 1 for unrelated reasons on a dev machine; only the runLog field matters here.
+    const doc = spawnSync(process.execPath, [CLI_BIN, 'doctor', '--cwd', proj, '--json'], {
+      env: { ...env, HOME: proj, USERPROFILE: proj },
+      encoding: 'utf8',
+    });
+    assert.deepEqual(JSON.parse(doc.stdout).runLog, { path: path.join(cfgDir, 'runs.jsonl'), enabled: true, runs: 1 });
+
     const { stdout } = await execFileAsync(process.execPath, [CLI_BIN, 'runs', '--json'], { env });
     assert.equal(JSON.parse(stdout).runs.length, 1);
     const { stdout: table } = await execFileAsync(process.execPath, [CLI_BIN, 'runs'], { env });
