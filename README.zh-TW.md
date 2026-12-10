@@ -1,6 +1,11 @@
 # ai-team-kit
 
-[English](./README.md) | **繁體中文**
+[![CI](https://github.com/YoungOG0212/ai-team-kit/actions/workflows/test.yml/badge.svg)](https://github.com/YoungOG0212/ai-team-kit/actions/workflows/test.yml)
+[![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen)](https://nodejs.org/)
+[![零依賴](https://img.shields.io/badge/dependencies-0-blue)](./package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+
+[English](./README.md) | **繁體中文** | [更新紀錄](./CHANGELOG.md)
 
 一套可攜式、零外部依賴的多 AI Agent 協作套件，支援 **Antigravity**、**Claude Code**、**Codex**、**Cursor**、**OpenCode**、**Windsurf**、**Cline**、**GitHub Copilot**，以及任何相容 `~/.agents/skills/` Agent Skills 標準的開發環境。
 
@@ -11,6 +16,8 @@
 ## 核心功能
 
 - **零依賴 & 全跨平台**：純 Node.js（≥ 18），完整支援 Windows（PowerShell 5.1+ / CMD）、macOS 與 Linux（GitHub Actions CI 橫跨三平台 × Node 18/20/22）。
+- **硬性範圍稽核（`delegate --scope`，`exit 44`）**：動手派工前後自動快照 git 狀態，揪出允許範圍外的檔案改動（`[SCOPE_VIOLATION]`），並支援 `--revert-out-of-scope` 安全撤回越界修改（保留派工前原有的未提交改動）。
+- **一鍵體檢（`doctor`）& 結構化 `--json` 輸出**：執行 `ai-team-kit doctor` 一次檢查 Node、設定檔、本機 runtime、各 Agent Skill 版本漂移、CLI/環境變數與目前目錄政策；核心指令皆支援 `--json` 輸出標準化信封。
 - **設定檔驅動（`personal` / `work` / `work-copilot`）**：將通用的協作技能與本機 CLI、API 端點、環境變數徹底分離（`~/.config/ai-team-kit/config.json`），換電腦或進公司只需切換 Profile。*註：Profile 僅負責切換預設 Provider，真正的企業合規阻擋由 `.ai-team.json` 執行。*
 - **企業合規護欄（`.ai-team.json`）**：在啟動任何 CLI 或發出任何 HTTP 請求*之前*，硬性阻擋未授權或外部 Provider（回傳 `exit 43`、`[POLICY_BLOCKED]`）。採嚴格 schema 驗證，欄位拼錯或型別錯誤一律 fail-closed 拒放。
 - **異廠交叉審查（自動優先）**：當主控廠牌可辨識時（Antigravity、Claude Code、Codex、Gemini），執行 `run-cli review` 會自動切換為設定檔裡**不同廠牌**的審查者；若找不到其他廠牌 CLI，或透過 `--provider` 明確指定同廠牌審查者，則印出 `[SELF_REVIEW_WARNING]` 警示後繼續執行（不硬擋）。若主控為多模型宿主（如 Cursor、Copilot），請手動指定 `--provider` 或設定 `AI_TEAM_HOST`。
@@ -67,8 +74,11 @@ node bin/cli.cjs install
 ## 常用指令
 
 ```bash
-# 查看本機偵測到的 CLI、環境變數與目前 Profile
-node bin/cli.cjs status
+# 一鍵檢查本機環境、Skill 版本與專案政策健康度
+node bin/cli.cjs doctor --cwd /path/to/repo
+
+# 查看本機偵測到的 CLI、環境變數與目前 Profile（可加 --json 輸出結構化格式）
+node bin/cli.cjs status --json
 
 # 在家用、公司 Proxy、僅 Copilot 訂閱三種 Profile 間切換
 node bin/cli.cjs profile list
@@ -143,6 +153,7 @@ Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推�
 | `2` | 參數或設定錯誤（包含 review diff 超過上限） |
 | `42` | `[QUOTA_EXCEEDED]` — 額度/餘額不足，或重試後仍持續限流 |
 | `43` | `[POLICY_BLOCKED]` — 遭 `.ai-team.json` 合規政策攔截 |
+| `44` | `[SCOPE_VIOLATION]` — `run-cli delegate --scope` 偵測到範圍外檔案改動 |
 | `124` | CLI Worker 執行逾時（可用 `--timeout-ms` 或 Provider 的 `timeoutMs` 調高） |
 
 ---

@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to `ai-team-kit` are documented in this file.
+
+## [1.3.0] - 2026-12-10
+
+### Added
+- **`ai-team-kit doctor`**: One-command environment health check verifying Node.js version, config validity, default CLI/API readiness, installed skill version drift across all detected agent runtimes, runtime presence, and active `.ai-team.json` policies.
+- **Hard Scope Enforcement for `run-cli delegate` (`--scope`, `--revert-out-of-scope`, exit `44`)**: Snapshots git state (with SHA-256 hashes) before and after delegation, flags any out-of-scope file changes with `[SCOPE_VIOLATION]` (exit `44`), and optionally reverts newly created or previously clean out-of-scope edits while preserving pre-existing user changes.
+- **Structured `--json` Output**: Added `--json` to `status`, `policy`, `doctor`, `run-cli`, and `run-api` for deterministic machine-readable envelopes without log clutter or daemons.
+- **Verified GitHub Copilot CLI 1.0.x Headless Flags**: Added `-s` (`--silent`), `--no-ask-user`, and `--no-color` (verified directly against GitHub Copilot CLI `1.0.107`), plus opt-in `trustFolder: true` per provider config.
+- **Runtime Version Preservation**: `install` now copies `package.json` into `~/.config/ai-team-kit/runtime/` so `doctor` accurately reports installed runtime version.
+
+## [1.2.1] - 2026-12-10
+
+### Fixed
+- Subfolder policy scan now checks non-git and git-ignored folders during the folder walk (not only symlink targets).
+- Emits `[POLICY_SCAN_TRUNCATED]` warning on stderr when the 20,000-entry walk cap is reached.
+
+## [1.2.0] - 2026-12-10
+
+### Fixed
+- Resolved symlinks and Windows junctions before policy lookup (including chained links, non-git linked trees, symlinked `node_modules`/`.ai`, POSIX mid-path `link/..`, dangling `.ai-team.json` fail-closed, and `root: true` walk termination across macOS `/private/var` and Windows 8.3 short paths).
+- Matched CLI providers by `kind` (and rejected `command`/`kind` spoofing) so renaming a CLI provider cannot bypass `blockedProviders` or spoof `allowedProviders`.
+- Included `review --path` and nested subfolder policies in CLI policy checks.
+
+## [1.1.1] - 2026-12-10
+
+### Fixed
+- Treated CLI providers as always external under `allowExternalApi: false` (ignoring `"external": false` in user config).
+- Aligned bilingual README and Skill docs with actual cross-vendor review, retry, and profile behavior.
+
+## [1.1.0] - 2026-12-10
+
+### Added
+- Strict `.ai-team.json` schema validation (fail-closed on typos/wrong types), ancestor walk to filesystem root (`root: true` opt-out), linked `git worktree` policy inheritance, and `allowedHosts` bare-host / `host:port` matching.
+- Automatic `429` retry with `Retry-After`, batch Prefix Cache warm-up, and `--skip-existing` resume.
+- Per-runtime `--host` injection for auto-preferred cross-vendor review, 256 KB diff cap, `uninstall` command, install markers, and 9-matrix GitHub Actions CI.
+
+## [1.0.0] - 2026-12-10
+
+### Added
+- Initial portable zero-dependency release: `run-cli` (Claude Code, Codex, Copilot CLI), `run-api` (OpenAI-compatible providers with Prefix Cache batching), multi-profile config (`personal` / `work` / `work-copilot`), cross-agent installer, and bilingual README.

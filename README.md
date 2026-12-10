@@ -1,6 +1,11 @@
 # ai-team-kit
 
-**English** | [繁體中文](./README.zh-TW.md)
+[![CI](https://github.com/YoungOG0212/ai-team-kit/actions/workflows/test.yml/badge.svg)](https://github.com/YoungOG0212/ai-team-kit/actions/workflows/test.yml)
+[![Node.js >= 18](https://img.shields.io/badge/node-%3E%3D18-brightgreen)](https://nodejs.org/)
+[![Dependencies: 0](https://img.shields.io/badge/dependencies-0-blue)](./package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+
+**English** | [繁體中文](./README.zh-TW.md) | [Changelog](./CHANGELOG.md)
 
 Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, **Claude Code**, **Codex**, **Cursor**, **OpenCode**, **Windsurf**, **Cline**, **GitHub Copilot**, and any runtime supporting the `~/.agents/skills/` Agent Skills standard.
 
@@ -9,6 +14,8 @@ Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, 
 ## Key Features
 
 - **Zero Dependencies & Cross-Platform**: Pure Node.js (>= 18), works on Windows (PowerShell 5.1+ / CMD), macOS, and Linux (CI runs all three).
+- **Hard Scope Audit (`delegate --scope`, `exit 44`)**: Snapshots git state before/after delegation, flags out-of-scope file edits (`[SCOPE_VIOLATION]`), and supports `--revert-out-of-scope` to restore unintended changes while keeping pre-existing dirty edits intact.
+- **One-Command Health Check (`doctor`) & Structured `--json` Output**: Run `ai-team-kit doctor` to verify Node, config, runtime, installed skill versions, CLIs/env vars, and active policies; pass `--json` to any core command for deterministic machine-readable output.
 - **Config-Driven Profiles (`personal` / `work` / `work-copilot`)**: Decouples portable skills from machine-local CLIs, endpoints, and API keys (`~/.config/ai-team-kit/config.json`). *Note: Profiles only select default providers; compliance blocking is enforced by `.ai-team.json`.*
 - **Enterprise Compliance Guardrails (`.ai-team.json`)**: Hard-blocks unapproved or external providers (`exit 43`, `[POLICY_BLOCKED]`) *before* any CLI spawn or HTTP call. Strict schema — typos fail closed.
 - **Cross-Vendor Review (Auto-Preferred)**: When the host vendor is identifiable (Antigravity, Claude Code, Codex, Gemini), `run-cli review` automatically switches to a different-vendor reviewer if configured, and prints `[SELF_REVIEW_WARNING]` (without blocking) if none is available or if `--provider` explicitly picks a same-vendor reviewer. For multi-model hosts (e.g. Cursor, Copilot), pass `--provider` or set `AI_TEAM_HOST`.
@@ -53,8 +60,11 @@ Remove everything again with `node bin/cli.cjs uninstall` (only directories inst
 ## Common Commands
 
 ```bash
-# Check detected CLIs, env vars, and active profile
-node bin/cli.cjs status
+# Run full environment, skill-version, and policy health check
+node bin/cli.cjs doctor --cwd /path/to/repo
+
+# Check detected CLIs, env vars, and active profile (add --json for machine-readable output)
+node bin/cli.cjs status --json
 
 # Switch between personal, work, and Copilot-only work profiles
 node bin/cli.cjs profile list
@@ -123,6 +133,7 @@ Any blocked call exits with code `43` (`[POLICY_BLOCKED]`).
 | `2` | Usage / configuration error (incl. oversized review diff) |
 | `42` | `[QUOTA_EXCEEDED]` — quota, balance, or a rate limit that survived retries |
 | `43` | `[POLICY_BLOCKED]` — refused by `.ai-team.json` |
+| `44` | `[SCOPE_VIOLATION]` — `run-cli delegate --scope` detected out-of-scope file modifications |
 | `124` | CLI worker timed out (raise with `--timeout-ms` or provider `timeoutMs`) |
 
 ## Development
