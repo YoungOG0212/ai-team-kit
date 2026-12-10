@@ -778,6 +778,62 @@ test('policy: a truncated folder scan warns instead of passing silently', () => 
   }
 });
 
+test('review diff: staged + unstaged edits show as one net diff; works before the first commit', { skip: !hasGit() }, () => {
+  const { readGitDiff } = require('../lib/run-cli.cjs');
+  const repo = tmpDir('ai-team-netdiff-');
+  try {
+    const git = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'core.autocrlf=false', ...a], { cwd: repo, stdio: 'pipe' });
+    git('init', '-q');
+    fs.writeFileSync(path.join(repo, 'a.js'), 'first\n');
+    git('add', 'a.js');
+    // Unborn HEAD: the staged file is still reviewed
+    assert.match(readGitDiff(repo, '', []), /\+first/);
+    git('commit', '-qm', 'init');
+    fs.writeFileSync(path.join(repo, 'a.js'), 'intermediate\n');
+    git('add', 'a.js');
+    fs.writeFileSync(path.join(repo, 'a.js'), 'final\n');
+    fs.writeFileSync(path.join(repo, 'new.js'), 'brand new\n');
+    const diff = readGitDiff(repo, '', []);
+    assert.match(diff, /-first/);
+    assert.match(diff, /\+final/);
+    assert.doesNotMatch(diff, /intermediate/);
+    assert.match(diff, /\+brand new/);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('config: Windows registry variables are found without spawning reg.exe per name', { skip: process.platform !== 'win32' }, () => {
+  const { resolveEnvVar } = require('../lib/config.cjs');
+  const saved = process.env.ComSpec;
+  delete process.env.ComSpec;
+  try {
+    // ComSpec lives in the machine hive; lookups are case-insensitive like Windows itself
+    assert.match(resolveEnvVar('ComSpec'), /cmd\.exe/i);
+    assert.equal(resolveEnvVar('comspec'), resolveEnvVar('ComSpec'));
+    assert.equal(resolveEnvVar('AI_TEAM_NO_SUCH_VARIABLE_XYZ'), '');
+    assert.equal(resolveEnvVar('bad-name'), '');
+  } finally {
+    process.env.ComSpec = saved;
+  }
+});
+
+test('run-cli delegate --scope outside a git repository is refused before the worker runs', () => {
+  const cfgDir = tmpDir('ai-team-nogit-cfg-');
+  const dir = tmpDir('ai-team-nogit-');
+  try {
+    writeCliConfig(cfgDir, { fake: { kind: 'claude', command: process.execPath } }, 'fake');
+    const cli = path.resolve(__dirname, '..', 'bin', 'cli.cjs');
+    const env = { ...process.env, AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_NO_LOG: '1', GIT_CEILING_DIRECTORIES: path.dirname(dir) };
+    const r = spawnSync(process.execPath, [cli, 'run-cli', 'delegate', '--cwd', dir, '--scope', 'src', '--prompt', 'x'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /--scope requires a git repository/);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('doctor: reminds about Copilot providers whose pinned model is not verified on this account', () => {
   const cfgDir = tmpDir('ai-team-doctor-copilot-');
   try {

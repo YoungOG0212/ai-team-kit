@@ -25,6 +25,10 @@ function makeFakeWorker(binDir) {
 const fs = require('fs');
 const path = require('path');
 fs.appendFileSync(path.join(__dirname, 'calls.jsonl'), JSON.stringify(process.argv.slice(2)) + '\\n');
+if (process.argv.join(' ').includes('FAIL_NOW')) {
+  console.error('Execution failed: Model "gone" is not available.');
+  process.exit(1);
+}
 console.log('FAKE_ANSWER');
 `
   );
@@ -234,5 +238,24 @@ test('sessions: a folder reached through a symlink or junction counts as the sam
   } finally {
     fs.rmSync(linkParent, { recursive: true, force: true });
     fs.rmSync(real, { recursive: true, force: true });
+  }
+});
+
+test('sessions: a worker run that fails records and prints no session', () => {
+  const cfgDir = tmpDir('ai-team-sess-fail-cfg-');
+  const binDir = tmpDir('ai-team-sess-fail-bin-');
+  const proj = tmpDir('ai-team-sess-fail-proj-');
+  try {
+    const fake = makeFakeWorker(binDir);
+    writeConfig(cfgDir, { w: { kind: 'copilot', command: fake, defaultModel: 'gone' } }, 'w');
+    const env = { ...process.env, AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_NO_LOG: '1', AI_TEAM_HOST: '' };
+    const r = runCli(['ask', '--cwd', proj, '--prompt', 'FAIL_NOW'], env);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /\[MODEL_UNAVAILABLE\] Model "gone"/);
+    assert.doesNotMatch(r.stderr, /\[SESSION\]/);
+    const list = spawnSync(process.execPath, [CLI_BIN, 'sessions', '--json'], { env, encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(list.stdout).sessions || JSON.parse(list.stdout), []);
+  } finally {
+    for (const d of [cfgDir, binDir, proj]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
