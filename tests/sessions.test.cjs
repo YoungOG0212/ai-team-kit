@@ -131,6 +131,10 @@ test('sessions: ask starts a session, ask/delegate --resume continue it with the
     const sessions = JSON.parse(list.stdout).sessions;
     assert.equal(sessions.filter((s) => s.id === out1.sessionId).length, 1);
     assert.equal(sessions.at(-1).provider, 'reviewer');
+    assert.equal(sessions.at(-1).mode, 'ask', 'resuming keeps the mode the session was started with');
+    assert.ok(sessions.at(-1).lastUsed >= sessions.at(-1).ts);
+    const table = spawnSync(process.execPath, [CLI_BIN, 'sessions'], { env, encoding: 'utf8' }).stdout;
+    assert.match(table.split('\n')[0], /last used\s+session\s+provider\s+started by/);
 
     // 5. Refusals, all exit 2 without starting the worker.
     const callsBefore = readCalls(binDir).length;
