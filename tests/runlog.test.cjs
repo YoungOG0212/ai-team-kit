@@ -11,7 +11,6 @@ const { promisify } = require('node:util');
 const execFileAsync = promisify(execFile);
 
 const { buildProviderCommand } = require('../lib/run-cli.cjs');
-const { loadSuite, checkExpectations } = require('../lib/eval.cjs');
 
 const CLI_BIN = path.resolve(__dirname, '..', 'bin', 'cli.cjs');
 
@@ -148,102 +147,6 @@ test('runs.jsonl: a run refused by policy is logged with exit 43', () => {
   } finally {
     fs.rmSync(cfgDir, { recursive: true, force: true });
     fs.rmSync(proj, { recursive: true, force: true });
-  }
-});
-
-test('eval: runs each case against each target, scores answers, writes results and logs one line per case', async () => {
-  const { server, port } = await startMockApi();
-  const cfgDir = tmpDir('ai-team-eval-cfg-');
-  const proj = tmpDir('ai-team-eval-proj-');
-  try {
-    writeConfig(cfgDir, port);
-    fs.writeFileSync(
-      path.join(proj, 'suite.json'),
-      JSON.stringify({
-        name: 'demo',
-        cases: [
-          { id: 'fizz', prompt: 'write fizz buzz', expect: { contains: ['function fizzBuzz'], notContains: ['TODO'] } },
-          { id: 'json', prompt: 'answer as JSON', expect: { json: true, regex: ['/"answer":\\s*42/'] } },
-        ],
-      })
-    );
-    const env = { ...process.env, AI_TEAM_CONFIG_DIR: cfgDir };
-    delete env.AI_TEAM_NO_LOG;
-    const res = await execFileAsync(
-      process.execPath,
-      [CLI_BIN, 'eval', '--cwd', proj, '--suite', 'suite.json', '--target', 'api:good', '--target', 'api:bad', '--out', 'out/eval.json'],
-      { env }
-    ).catch((e) => e);
-    assert.equal(res.code, 1, 'a failing case makes eval exit 1');
-    assert.match(res.stdout, /fizz\s+PASS .*FAIL/);
-    assert.match(res.stdout, /passed\s+2\/2\s+0\/2/);
-    assert.match(res.stdout, /fizz @ api:bad: missing "function fizzBuzz"/);
-
-    const report = JSON.parse(fs.readFileSync(path.join(proj, 'out', 'eval.json'), 'utf8'));
-    assert.deepEqual(report.passed, { 'api:good': 2, 'api:bad': 0 });
-    assert.equal(report.results.length, 4);
-    assert.equal(report.results[0].output, 'function fizzBuzz(n) { return n; }');
-
-    const rows = readLog(cfgDir);
-    assert.equal(rows.length, 4, 'one line per case and target, no duplicate from the child run');
-    assert.ok(rows.every((r) => r.tool === 'eval' && r.suite === 'demo'));
-    assert.deepEqual(
-      rows.map((r) => `${r.case}@${r.provider}:${r.ok}`),
-      ['fizz@good:true', 'json@good:true', 'fizz@bad:false', 'json@bad:false']
-    );
-
-    const ok = await execFileAsync(
-      process.execPath,
-      [CLI_BIN, 'eval', '--cwd', proj, '--suite', 'suite.json', '--json'],
-      { env }
-    );
-    const okJson = JSON.parse(ok.stdout);
-    assert.equal(okJson.ok, true, 'defaults to the profile default API provider');
-    assert.deepEqual(okJson.targets, ['api:good']);
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-    fs.rmSync(cfgDir, { recursive: true, force: true });
-    fs.rmSync(proj, { recursive: true, force: true });
-  }
-});
-
-test('eval: suites are validated strictly and write modes are refused', () => {
-  const dir = tmpDir('ai-team-suite-');
-  try {
-    const bad = (obj, re) => {
-      const f = path.join(dir, 'bad.json');
-      fs.writeFileSync(f, JSON.stringify(obj));
-      assert.throws(() => loadSuite(f), re);
-    };
-    bad({ cases: [] }, /non-empty "cases"/);
-    bad({ cases: [{ id: 'a', prompt: 'x' }], extra: 1 }, /Unknown suite key "extra"/);
-    bad({ cases: [{ id: 'a', prompt: 'x', expect: { contain: ['y'] } }] }, /unknown key "contain"/);
-    bad({ cases: [{ id: 'a', prompt: 'x', mode: 'delegate' }] }, /never edit files/);
-    bad({ cases: [{ id: 'a', prompt: 'x' }, { id: 'a', prompt: 'y' }] }, /duplicate id "a"/);
-    bad({ cases: [{ id: 'a' }] }, /"prompt" or "promptFile" is required/);
-
-    const res = spawnSync(process.execPath, [CLI_BIN, 'eval', '--suite', path.join(dir, 'bad.json')], {
-      encoding: 'utf8',
-      env: { ...process.env, AI_TEAM_NO_LOG: '1' },
-    });
-    assert.equal(res.status, 2);
-
-    const checks = {
-      contains: ['a'],
-      notContains: ['zzz'],
-      regex: [{ src: 'b+', re: /b+/m }],
-      json: false,
-      maxDurationMs: 100,
-    };
-    assert.deepEqual(checkExpectations(checks, 'abb', 50), []);
-    assert.deepEqual(checkExpectations(checks, 'zzz', 500), [
-      'missing "a"',
-      'must not contain "zzz"',
-      'no match for /b+/',
-      'took 500ms, limit 100ms',
-    ]);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

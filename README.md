@@ -16,7 +16,7 @@ Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, 
 - **Zero Dependencies & Cross-Platform**: Pure Node.js (>= 18), works on Windows (PowerShell 5.1+ / CMD), macOS, and Linux (CI runs all three).
 - **Hard Scope Audit (`delegate --scope`, `exit 44`)**: Snapshots git state before/after delegation, flags out-of-scope file edits (`[SCOPE_VIOLATION]`), and supports `--revert-out-of-scope` to restore unintended changes while keeping pre-existing dirty edits intact. File names are matched literally (Next.js `app/[id]/` is safe). Edited git-ignored files such as `.env` are reported but never reverted (git has no copy of them), so ignored files your tests or build write outside the folders you allowed (e.g. `.eslintcache`, `*.log`) show up too: allow them with an extra `--scope "*.log"`; changes *inside* ignored folders (`node_modules/`, `dist/`) are not seen. If the worker changes `.git/config`, hooks or `info/attributes`, the audit stops before running git and reverts nothing.
 - **One-Command Health Check (`doctor`) & Structured `--json` Output**: Run `ai-team-kit doctor` to verify Node, config, runtime, installed skill versions, CLIs/env vars, and active policies; pass `--json` to any core command for deterministic machine-readable output.
-- **Run Log & Your Own Model Evals (`runs`, `eval`)**: Every `run-cli` / `run-api` call adds one line to `~/.config/ai-team-kit/runs.jsonl` (provider, model, exit code, time, tokens — never prompts or answers). `ai-team-kit eval` runs *your* test cases against several models side by side, so you pick models by how they do on your work, not by public benchmarks.
+- **Lightweight Run Log (`runs`)**: Every `run-cli` / `run-api` call adds one line to `~/.config/ai-team-kit/runs.jsonl` (provider, model, exit code, time, tokens — never prompts or answers). View recent runs with `ai-team-kit runs`.
 - **Config-Driven Profiles (`personal` / `work` / `work-copilot`)**: Decouples portable skills from machine-local CLIs, endpoints, and API keys (`~/.config/ai-team-kit/config.json`). *Note: Profiles only select default providers; compliance blocking is enforced by `.ai-team.json`.*
 - **Enterprise Compliance Guardrails (`.ai-team.json`)**: Hard-blocks unapproved or external providers (`exit 43`, `[POLICY_BLOCKED]`) *before* any CLI spawn or HTTP call. Strict schema — typos fail closed.
 - **Cross-Vendor Review (Auto-Preferred)**: When the host vendor is identifiable (Antigravity, Claude Code, Codex, Gemini), `run-cli review` automatically switches to a different-vendor reviewer if configured, and prints `[SELF_REVIEW_WARNING]` (without blocking) if none is available or if `--provider` explicitly picks a same-vendor reviewer. For multi-model hosts (e.g. Cursor, Copilot), pass `--provider` or set `AI_TEAM_HOST`.
@@ -98,50 +98,9 @@ node bin/cli.cjs run-cli ask --no-subagents --prompt "..."
 
 > **Host agent timeouts:** `run-cli delegate` can run up to 10 minutes and `review`/`ask` up to 5. Many agents' shell tools time out after ~2 minutes — the bundled skills instruct the agent to raise the timeout or run in the background.
 
-## Run Log & Model Evaluation
+## Run Log
 
-Benchmarks rarely tell you which model is best for *your* code. Two small tools help you find out:
-
-**`runs.jsonl`** — each `run-cli` / `run-api` call appends one line to `~/.config/ai-team-kit/runs.jsonl`: time, command, provider, model, exit code, duration, token usage and the project folder name. Prompts, file contents and answers are never written. View recent runs with `node bin/cli.cjs runs` (`--limit <n>`, `--json`). The file rolls over at 5 MB. Turn logging off with `"logRuns": false` at the top level of `config.json` or `AI_TEAM_NO_LOG=1`.
-
-**`eval`** — write a few test cases from your real work and run them against several models:
-
-```json
-{
-  "name": "my-tasks",
-  "targets": ["api:deepseek", "cli:claude"],
-  "cases": [
-    {
-      "id": "date-util",
-      "prompt": "Write a TypeScript function isWeekend(d: Date): boolean. Code only.",
-      "expect": { "contains": ["isWeekend"], "notContains": ["any"], "regex": ["/getDay\\(\\)/"] }
-    },
-    {
-      "id": "explain-bug",
-      "promptFile": "cases/explain-bug.txt",
-      "mode": "reason",
-      "files": ["src/cart.ts"],
-      "expect": { "json": true, "maxDurationMs": 60000 }
-    }
-  ]
-}
-```
-
-```bash
-node bin/cli.cjs eval --suite evals/my-tasks.json --out .ai/eval/latest.json
-node bin/cli.cjs eval --suite evals/my-tasks.json --target api:openrouter --target cli:codex
-```
-
-| Case key | Meaning |
-| :--- | :--- |
-| `id` | Unique name shown in the results |
-| `prompt` / `promptFile` | The task (`promptFile` is relative to the suite file) |
-| `mode` | `chat` (default) or `reason` for API targets; CLI targets always use read-only `ask`. Evals never edit files. |
-| `files` | Files sent along with API targets (relative to `--cwd`) |
-| `expect` | `contains`, `notContains` (exact text), `regex` (`"/pattern/flags"` or plain pattern), `json` (answer must be JSON), `maxDurationMs` |
-| `timeoutMs` | Per-case worker timeout |
-
-Targets come from `--target` (repeatable), else the suite's `targets`, else your default API provider. Each case runs through the normal `run-api` / `run-cli` path, so `.ai-team.json` policies still apply. The result is a pass/fail table per model, exit `0` only if everything passed, one `runs.jsonl` line per case, and with `--out` a JSON file holding every answer so you can read them side by side. Keep the suite in your repo and run it again whenever a provider ships a new model. Automated checks cannot judge taste (for example how good a UI looks): for that, compare the saved answers yourself.
+Each `run-cli` / `run-api` call appends one line to `~/.config/ai-team-kit/runs.jsonl`: time, command, provider, model, exit code, duration, token usage and the project folder name. Prompts, file contents and answers are never written. View recent runs with `node bin/cli.cjs runs` (`--limit <n>`, `--json`). The file rolls over at 5 MB. Turn logging off with `"logRuns": false` at the top level of `config.json` or `AI_TEAM_NO_LOG=1`.
 
 ## Cross-Vendor Review
 
