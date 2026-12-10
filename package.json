@@ -1,13 +1,13 @@
 {
   "name": "ai-team-kit",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Portable, zero-dependency multi-AI agent collaboration kit (CLI + OpenAI-compatible API workers, Prefix Cache batching, quota fallback, and project-level compliance guardrails).",
   "license": "MIT",
   "bin": {
     "ai-team-kit": "./bin/cli.cjs"
   },
   "scripts": {
-    "test": "node --test tests/kit.test.cjs"
+    "test": "node --test tests/kit.test.cjs tests/hardening.test.cjs"
   },
   "engines": {
     "node": ">=18.0.0"

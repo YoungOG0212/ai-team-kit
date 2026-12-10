@@ -1,0 +1,378 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const { buildDefaultConfig, getProviderVendor, inferVendorFromModel } = require('../lib/config.cjs');
+const { checkProviderPolicy, findProjectPolicies, validatePolicy, isHostAllowed } = require('../lib/policy.cjs');
+const { stripOuterCodeFences, parseRetryAfterMs, isHardQuotaError, runApiMain } = require('../lib/run-api.cjs');
+const { selectCliProvider, runCliMain } = require('../lib/run-cli.cjs');
+const { detectTargets, installKit, uninstallKit, INSTALL_MARKER } = require('../lib/installer.cjs');
+
+const DEEPSEEK = { baseUrl: 'https://api.deepseek.com', external: true };
+
+function tmpDir(prefix) {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function withEnv(vars, fn) {
+  const saved = {};
+  for (const k of Object.keys(vars)) {
+    saved[k] = process.env[k];
+    if (vars[k] === undefined) delete process.env[k];
+    else process.env[k] = vars[k];
+  }
+  const restore = () => {
+    for (const k of Object.keys(saved)) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  };
+  try {
+    const r = fn();
+    if (r && typeof r.then === 'function') return r.finally(restore);
+    restore();
+    return r;
+  } catch (e) {
+    restore();
+    throw e;
+  }
+}
+
+/* ------------------------------------------------------------------ policy ------------------------------------------------------------------ */
+
+test('policy: typos and wrong types fail closed instead of silently allowing', () => {
+  const cases = [
+    { allowExternalApi: 'false' },
+    { blockedProvider: ['deepseek'] },
+    { allowedProviders: 'ollama' },
+    { allowedHosts: [''] },
+    null,
+    [],
+  ];
+  for (const pol of cases) {
+    const dir = tmpDir('ai-team-schema-');
+    try {
+      fs.writeFileSync(path.join(dir, '.ai-team.json'), JSON.stringify(pol), 'utf8');
+      const res = checkProviderPolicy({ cwd: dir, providerName: 'deepseek', providerConfig: DEEPSEEK });
+      assert.equal(res.allowed, false, `expected ${JSON.stringify(pol)} to be blocked`);
+      assert.match(res.reason, /fail-closed/);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  // Comment-style keys are tolerated
+  assert.equal(validatePolicy({ $schema: 'x', _comment: 'y', description: 'z', allowExternalApi: false }), null);
+});
+
+test('policy: parent-directory policy applies across a nested repo; root:true stops the walk', () => {
+  const work = tmpDir('ai-team-work-');
+  try {
+    fs.writeFileSync(path.join(work, '.ai-team.json'), JSON.stringify({ blockedProviders: ['deepseek'] }));
+    const repo = path.join(work, 'repoA');
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'src'));
+
+    const res = checkProviderPolicy({ cwd: path.join(repo, 'src'), providerName: 'deepseek', providerConfig: DEEPSEEK });
+    assert.equal(res.allowed, false);
+    assert.match(res.reason, /blockedProviders/);
+
+    // A repo-level policy is enforced IN ADDITION to the parent one (cannot loosen it)
+    fs.writeFileSync(path.join(repo, '.ai-team.json'), JSON.stringify({ allowedProviders: ['deepseek'] }));
+    assert.equal(findProjectPolicies(repo).length, 2);
+    assert.equal(checkProviderPolicy({ cwd: repo, providerName: 'deepseek', providerConfig: DEEPSEEK }).allowed, false);
+
+    // root:true explicitly opts out of parent policies
+    fs.writeFileSync(path.join(repo, '.ai-team.json'), JSON.stringify({ root: true }));
+    assert.equal(findProjectPolicies(repo).length, 1);
+    assert.equal(checkProviderPolicy({ cwd: repo, providerName: 'deepseek', providerConfig: DEEPSEEK }).allowed, true);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test('policy: linked git worktree inherits the (uncommitted) policy of the main worktree', () => {
+  const base = tmpDir('ai-team-wt-');
+  try {
+    const main = path.join(base, 'main');
+    const wt = path.join(base, 'main-feature');
+    const wtGitDir = path.join(main, '.git', 'worktrees', 'main-feature');
+    fs.mkdirSync(wtGitDir, { recursive: true });
+    fs.mkdirSync(wt, { recursive: true });
+    fs.writeFileSync(path.join(wtGitDir, 'commondir'), '../..\n');
+    fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${wtGitDir}\n`);
+    fs.writeFileSync(path.join(main, '.ai-team.json'), JSON.stringify({ allowExternalApi: false }));
+
+    const res = checkProviderPolicy({ cwd: wt, providerName: 'deepseek', providerConfig: DEEPSEEK });
+    assert.equal(res.allowed, false);
+    assert.match(res.reason, /allowExternalApi=false/);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('policy: allowedHosts accepts bare hostname (any port) or exact host:port', () => {
+  assert.equal(isHostAllowed('https://proxy.corp:8443/v1', ['proxy.corp']), true);
+  assert.equal(isHostAllowed('https://proxy.corp:8443/v1', ['proxy.corp:8443']), true);
+  assert.equal(isHostAllowed('https://proxy.corp:8443/v1', ['proxy.corp:9000']), false);
+  assert.equal(isHostAllowed('https://evil.example/v1', ['proxy.corp']), false);
+});
+
+/* ------------------------------------------------------------------ fences ------------------------------------------------------------------ */
+
+test('fences: real content containing a single code block is never truncated', () => {
+  const md = '# Install\n\nRun this:\n```bash\nnpm i\n```\nThen enjoy.';
+  assert.equal(stripOuterCodeFences(md), md);
+  const oneLiner = 'Intro line\n```bash\nnpm i\n```\nOutro';
+  // Loose mode treats 1-line chatter as wrapper text, strict mode (used for .md/.txt outputs) does not
+  assert.equal(stripOuterCodeFences(oneLiner, { loose: false }), oneLiner);
+  // A genuine whole-file wrapper is still removed in both modes
+  assert.equal(stripOuterCodeFences('```markdown\n# Title\n```\n', { loose: false }), '# Title');
+  assert.equal(stripOuterCodeFences('Here is the file:\n```ts\nconst x = 1;\n```\nDone!'), 'const x = 1;');
+});
+
+/* ------------------------------------------------------------- API worker (mock) ------------------------------------------------------------- */
+
+function startMockServer(handler) {
+  return new Promise((resolve) => {
+    const log = [];
+    const server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        const entry = { at: Date.now(), body: JSON.parse(body || '{}') };
+        log.push(entry);
+        handler(req, res, entry, log.length);
+      });
+    });
+    server.listen(0, '127.0.0.1', () => resolve({ server, log, port: server.address().port }));
+  });
+}
+
+function reply(res, status, json, headers = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
+  res.end(JSON.stringify(json));
+}
+
+const OK_BODY = (content) => ({
+  model: 'mock-model',
+  choices: [{ message: { content }, finish_reason: 'stop' }],
+  usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
+});
+
+function writeMockConfig(cfgDir, port) {
+  const config = {
+    activeProfile: 'mock',
+    profiles: {
+      mock: {
+        defaultCliProvider: 'claude',
+        defaultApiProvider: 'mock',
+        cliProviders: {},
+        apiProviders: {
+          mock: { baseUrl: `http://127.0.0.1:${port}/v1`, apiKeyEnv: '', defaultModel: 'mock-model', external: false },
+        },
+      },
+    },
+  };
+  fs.writeFileSync(path.join(cfgDir, 'config.json'), JSON.stringify(config));
+}
+
+async function withMockApi(handler, fn) {
+  const { server, log, port } = await startMockServer(handler);
+  const cfgDir = tmpDir('ai-team-cfg-');
+  const proj = tmpDir('ai-team-proj-');
+  writeMockConfig(cfgDir, port);
+  try {
+    return await withEnv({ AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_PROFILE: undefined }, () => fn({ log, proj }));
+  } finally {
+    server.close();
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(proj, { recursive: true, force: true });
+  }
+}
+
+test('api: transient 429 is retried (Retry-After honored) instead of aborting with exit 42', async () => {
+  await withMockApi(
+    (req, res, entry, n) => {
+      if (n === 1) return reply(res, 429, { error: { message: 'Rate limit reached for requests' } }, { 'Retry-After': '0' });
+      return reply(res, 200, OK_BODY('hello'));
+    },
+    async ({ log, proj }) => {
+      const out = path.join(proj, 'out.txt');
+      const code = await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--out', out]);
+      assert.equal(code, 0);
+      assert.equal(log.length, 2);
+      assert.equal(fs.readFileSync(out, 'utf8'), 'hello');
+    }
+  );
+});
+
+test('api: hard quota (402 / insufficient balance) exits 42 immediately; persistent 429 exits 42 after retries', async () => {
+  await withMockApi(
+    (req, res) => reply(res, 402, { error: { message: 'Insufficient Balance' } }),
+    async ({ log, proj }) => {
+      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi']), 42);
+      assert.equal(log.length, 1);
+    }
+  );
+  await withMockApi(
+    (req, res) => reply(res, 429, { error: { message: 'Too many requests' } }, { 'Retry-After': '0' }),
+    async ({ log, proj }) => {
+      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi']), 42);
+      assert.equal(log.length, 3);
+    }
+  );
+  assert.equal(isHardQuotaError(429, 'You exceeded your current quota'), true);
+  assert.equal(isHardQuotaError(429, 'Rate limit reached'), false);
+  assert.equal(parseRetryAfterMs('2'), 2000);
+  assert.equal(parseRetryAfterMs('9999'), 30000);
+  assert.equal(parseRetryAfterMs(null), 5000);
+});
+
+test('api: batch warms the prefix cache with one request first, and --skip-existing resumes', async () => {
+  let inFlight = 0;
+  let maxInFlightDuringFirst = 0;
+  let firstDone = false;
+  await withMockApi(
+    (req, res, entry, n) => {
+      inFlight++;
+      if (!firstDone) maxInFlightDuringFirst = Math.max(maxInFlightDuringFirst, inFlight);
+      setTimeout(() => {
+        inFlight--;
+        if (n === 1) firstDone = true;
+        reply(res, 200, OK_BODY('```ts\nexport const t = 1;\n```'));
+      }, 40);
+    },
+    async ({ log, proj }) => {
+      for (const f of ['a', 'b', 'c', 'd']) {
+        fs.mkdirSync(path.join(proj, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(proj, 'src', `${f}.ts`), `export const ${f} = 1;\n`);
+      }
+      const args = ['batch', '--cwd', proj, '--files', 'src/a.ts,src/b.ts,src/c.ts,src/d.ts', '--out-dir', 'tests',
+        '--out-suffix', '.test.ts', '--prompt', 'write tests', '--concurrency', '4'];
+      assert.equal(await runApiMain(args), 0);
+      assert.equal(log.length, 4);
+      assert.equal(maxInFlightDuringFirst, 1, 'first request must run alone to seed the cache');
+      assert.equal(fs.readFileSync(path.join(proj, 'tests', 'src', 'a.test.ts'), 'utf8'), 'export const t = 1;');
+
+      // Resume: delete one output, only that file is requested again
+      fs.rmSync(path.join(proj, 'tests', 'src', 'c.test.ts'));
+      assert.equal(await runApiMain([...args, '--skip-existing']), 0);
+      assert.equal(log.length, 5);
+      assert.match(log[4].body.messages[1].content, /src\/c\.ts/);
+    }
+  );
+});
+
+/* ---------------------------------------------------------------- CLI worker ---------------------------------------------------------------- */
+
+test('run-cli: review never silently self-reviews (vendor-aware provider selection)', () => {
+  const cfg = buildDefaultConfig();
+  const personal = cfg.profiles.personal;
+
+  // Host = Claude Code -> default reviewer "claude" is swapped for codex
+  const sel = selectCliProvider(personal, { mode: 'review', explicitProvider: '', model: '', hostVendor: 'anthropic' });
+  assert.equal(sel.name, 'codex');
+  assert.equal(sel.switchedFrom, 'claude');
+
+  // Host = Codex -> claude is fine
+  assert.equal(selectCliProvider(personal, { mode: 'review', hostVendor: 'openai' }).name, 'claude');
+
+  // Unknown host -> unchanged; non-review modes -> unchanged
+  assert.equal(selectCliProvider(personal, { mode: 'review', hostVendor: '' }).name, 'claude');
+  assert.equal(selectCliProvider(personal, { mode: 'ask', hostVendor: 'anthropic' }).name, 'claude');
+
+  // Explicit same-vendor provider is respected but warned about
+  const explicit = selectCliProvider(personal, { mode: 'review', explicitProvider: 'claude', hostVendor: 'anthropic' });
+  assert.equal(explicit.name, 'claude');
+  assert.match(explicit.warning, /SELF_REVIEW_WARNING/);
+
+  // Work profile has only claude -> warning, no switch
+  assert.match(selectCliProvider(cfg.profiles.work, { mode: 'review', hostVendor: 'anthropic' }).warning, /SELF_REVIEW/);
+
+  // Copilot is multi-model: vendor comes from the model
+  const cop = selectCliProvider(cfg.profiles['work-copilot'], { mode: 'review', hostVendor: 'anthropic' });
+  assert.equal(cop.name, 'copilot-reviewer');
+  assert.equal(getProviderVendor({ kind: 'copilot' }, 'claude-sonnet-4.5'), 'anthropic');
+  assert.equal(inferVendorFromModel('gpt-5'), 'openai');
+  assert.equal(inferVendorFromModel('gemini-2.5-pro'), 'google');
+});
+
+function hasGit() {
+  try {
+    execFileSync('git', ['--version'], { stdio: 'ignore' });
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+test('run-cli: oversized review diff is refused before spawning the reviewer', { skip: !hasGit() && 'git not installed' }, () => {
+  const cfgDir = tmpDir('ai-team-cfg-');
+  const repo = tmpDir('ai-team-bigdiff-');
+  try {
+    fs.writeFileSync(
+      path.join(cfgDir, 'config.json'),
+      JSON.stringify({
+        activeProfile: 'p',
+        profiles: {
+          p: {
+            defaultCliProvider: 'fake',
+            cliProviders: { fake: { kind: 'claude', command: process.execPath, external: false } },
+            apiProviders: {},
+          },
+        },
+      })
+    );
+    execFileSync('git', ['init', '-q'], { cwd: repo });
+    for (let i = 0; i < 3; i++) {
+      fs.writeFileSync(path.join(repo, `big${i}.txt`), 'x'.repeat(100 * 1024) + '\n');
+    }
+    withEnv({ AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_HOST: undefined, AI_TEAM_PROFILE: undefined }, () => {
+      assert.equal(runCliMain(['review', '--cwd', repo]), 2);
+    });
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+/* ----------------------------------------------------------------- installer ---------------------------------------------------------------- */
+
+test('installer: bakes --host per runtime, writes marker, Codex legacy dir is opt-in, uninstall keeps foreign skills', () => {
+  const fakeHome = tmpDir('ai-team-home-');
+  try {
+    for (const d of ['.claude', '.codex', '.cursor']) fs.mkdirSync(path.join(fakeHome, d), { recursive: true });
+
+    const ids = detectTargets(fakeHome).map((t) => t.id);
+    assert.ok(ids.includes('claude'));
+    assert.equal(ids.includes('codex'), false, 'codex legacy dir must be opt-in');
+    assert.deepEqual(detectTargets(fakeHome, ['codex']).map((t) => t.id), ['codex']);
+
+    // A pre-existing, unrelated skill with the same name must survive install + uninstall
+    const foreign = path.join(fakeHome, '.cursor', 'skills', 'api-worker');
+    fs.mkdirSync(foreign, { recursive: true });
+    fs.writeFileSync(path.join(foreign, 'SKILL.md'), '---\nname: api-worker\n---\nsomeone else');
+
+    installKit({ homeDir: fakeHome, initConfig: false, targets: ['agents', 'claude'] });
+    const claudeSkill = fs.readFileSync(path.join(fakeHome, '.claude', 'skills', 'cli-worker', 'SKILL.md'), 'utf8');
+    assert.match(claudeSkill, /cli\.cjs" --host claude run-cli/);
+    const agentsSkill = fs.readFileSync(path.join(fakeHome, '.agents', 'skills', 'cli-worker', 'SKILL.md'), 'utf8');
+    assert.equal(agentsSkill.includes('--host'), false);
+    assert.ok(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'ai-team', INSTALL_MARKER)));
+
+    const res = uninstallKit({ homeDir: fakeHome });
+    assert.equal(fs.existsSync(path.join(fakeHome, '.claude', 'skills', 'ai-team')), false);
+    assert.equal(fs.existsSync(path.join(fakeHome, '.agents', 'skills', 'api-worker')), false);
+    assert.equal(fs.existsSync(path.join(foreign, 'SKILL.md')), true);
+    assert.ok(res.skipped.includes(foreign));
+    assert.equal(fs.existsSync(res.runtimeDir), false);
+  } finally {
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+  }
+});

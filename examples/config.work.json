@@ -9,6 +9,7 @@
         "claude": {
           "kind": "claude",
           "command": "claude",
+          "vendor": "anthropic",
           "external": true,
           "defaultReviewMaxTurns": 3,
           "defaultAskMaxTurns": 6,
