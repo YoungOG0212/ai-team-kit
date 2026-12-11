@@ -2,7 +2,7 @@
 name: cli-worker
 description: >-
   Run another headless CLI coding agent (Claude Code, Codex, GitHub Copilot
-  CLI) through `ai-team-kit run-cli` for a cross-vendor code review of your
+  CLI, Antigravity CLI) through `ai-team-kit run-cli` for a cross-vendor code review of your
   diff, a read-only second opinion on architecture or a bug, or a scoped
   delegated task. Use when the user asks for a review / second opinion from
   another AI, or when handing a well-scoped UI or logic task to another agent.
@@ -10,7 +10,7 @@ description: >-
 
 # CLI Worker
 
-Invoke configured headless CLI agents (`claude`, `codex`, `copilot`, …) through `{{AI_TEAM_CLI}} run-cli`, with compliance checks (exit `43`), quota detection (exit `42`), lockfile filtering, and Windows UTF-8 safety.
+Invoke configured headless CLI agents (`claude`, `codex`, `copilot`, `agy`, …) through `{{AI_TEAM_CLI}} run-cli`, with compliance checks (exit `43`), quota detection (exit `42`), lockfile filtering, and Windows UTF-8 safety.
 
 > **Timeouts:** `review`/`ask` can take up to 5 min and `delegate` up to 10 min. Set your shell tool timeout to ≥ 600000 ms (or run in the background) before calling. Exit `124` = the worker timed out: split the task or pass `--timeout-ms <ms>`.
 

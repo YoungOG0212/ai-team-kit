@@ -5,6 +5,9 @@ All notable changes to `ai-team-kit` are documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Antigravity CLI (`agy`) as a CLI worker.** New `kind: "agy"`, run as `agy -p ... --output-format text` with `--mode plan` for `review` / `ask` and `--mode accept-edits` for `delegate`; review diffs and long prompts go through a staged `.ai/` file. The `personal` profile gains an `agy` provider pinned to `gemini-4-neon-high` (15-minute timeout), so a Claude Code host with no Codex installed now gets a Gemini reviewer instead of `[SELF_REVIEW_BLOCKED]`. `agy` is a multi-model CLI (it also offers Claude models): its vendor comes from its model, and `doctor` warns when it has none and reminds you to verify a pinned one, as for Copilot. Policy files treat `agy` as a known CLI kind.
+- **Read-only audit for CLIs without a hard read-only switch (`agy`).** `review` and `ask` snapshot git before the run and compare afterwards; any change fails the run with `[SCOPE_VIOLATION] Files changed during a read-only ... run` (exit 44). Nothing is reverted: during a run of several minutes the change may be the user's own (seen in a real run). A repository that cannot be snapshotted fails the run before it starts; outside a git repository the kit prints `[READ_ONLY_WARN]` and runs unguarded.
+- **`[NO_OUTPUT]`:** headless agy exits 0 with no answer when it was denied a tool; that now fails with exit 1 (or 42 when stderr reports a quota).
 - **`requestBody` / `reasonRequestBody` on API providers**: extra request fields, the first for `status`/`chat`/`batch` and the second for `reason`. They never replace `model`, `messages`, the token limit or `temperature`, and a request that asks for thinking (`thinking.type: "enabled"` or `reasoning_effort`) sends no `temperature` and gets the reasoning timeout. A value that is not a JSON object exits `2` before any request.
 
 ### Changed (default config for new installs; an existing `config.json` is not rewritten)
@@ -13,7 +16,7 @@ All notable changes to `ai-team-kit` are documented in this file.
 - **`work-copilot` profile**: models Copilot has retired are replaced: `copilot-coder` `claude-sonnet-4.5` → `claude-sonnet-5.5`, `copilot-reviewer` `gpt-5` → `gpt-6.1-sol`, `copilot-light` `gpt-4.1` → `gpt-6-luna`. As before, `doctor` reminds you to confirm each pinned Copilot model on your own plan.
 
 ### Fixed
-- **`run-api`: GPT-6 and later models are sent as reasoning models.** `gpt-6-*` (and any later `gpt-N`) now get `max_completion_tokens` instead of `max_tokens`, no `temperature`, and the longer reasoning timeout, as `gpt-5*` and `o*` already did. OpenAI names `gpt-6-luna` and `gpt-6.2-sol` as replacements for `gpt-4o-mini` and `gpt-5`, so a config switched to them would otherwise send parameters those models reject.
+- **`run-api`: GPT-6 and later models are sent as reasoning models.** `gpt-6-*` (and any later `gpt-N`, but not Azure's `gpt-35-turbo`) now get `max_completion_tokens` instead of `max_tokens`, no `temperature`, and the longer reasoning timeout, as `gpt-5*` and `o*` already did. OpenAI names `gpt-6-luna` and `gpt-6.2-sol` as replacements for `gpt-4o-mini` and `gpt-5`, so a config switched to them would otherwise send parameters those models reject.
 
 ### CI
 - `actions/checkout` and `actions/setup-node` moved from v4 to v7 (both now run on Node 24 on the runner; the v5–v7 breaking changes cover npm caching with `packageManager` and `NODE_AUTH_TOKEN` with `registry-url`, neither of which this workflow uses).
