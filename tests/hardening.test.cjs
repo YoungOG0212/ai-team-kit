@@ -573,6 +573,85 @@ test('host: --host-model / AI_TEAM_HOST_MODEL decide the host vendor; Copilot an
   });
 });
 
+test('host: Antigravity runs Gemini and Claude models, so it is multi-model; Fable models are Claude', () => {
+  const { describeHost, inferVendorFromModel } = require('../lib/config.cjs');
+  assert.deepEqual(describeHost({ hostId: 'antigravity', hostModel: '' }), { id: 'antigravity', model: '', vendor: '', multiModel: true });
+  assert.equal(describeHost({ hostId: 'antigravity', hostModel: 'gemini-4-neon-high' }).vendor, 'google');
+  assert.equal(describeHost({ hostId: 'antigravity', hostModel: 'claude-sonnet-5.5' }).vendor, 'anthropic');
+  assert.equal(describeHost({ hostId: 'gemini', hostModel: '' }).vendor, 'google');
+  assert.equal(inferVendorFromModel('claude-fable-5-2'), 'anthropic');
+  assert.equal(inferVendorFromModel('Fable 5.2'), 'anthropic');
+  assert.equal(describeHost({ hostId: 'agy', hostModel: '' }).multiModel, true);
+  assert.equal(inferVendorFromModel('openai/gpt-5.4'), 'openai');
+  assert.equal(inferVendorFromModel('OpenAI GPT-OSS 120B'), 'openai');
+  assert.equal(inferVendorFromModel('o3-mini'), 'openai');
+  assert.equal(inferVendorFromModel('gemini-2.5-pro2'), 'google');
+  assert.equal(inferVendorFromModel('deepseek-flash'), 'deepseek');
+  assert.equal(inferVendorFromModel('us.openai.gpt-oss-120b-1:0'), 'openai');
+  assert.equal(inferVendorFromModel('openai/qwen-3-coder'), 'alibaba');
+  // An unrecognized host model does not erase a single-vendor host's vendor
+  assert.equal(describeHost({ hostId: 'claude', hostModel: 'auto' }).vendor, 'anthropic');
+  assert.equal(describeHost({ hostId: 'antigravity', hostModel: 'auto' }).vendor, '');
+});
+
+test('review selection: --model is applied to the alternative reviewer; --provider overrides an unknown host model', () => {
+  const { selectCliProvider } = require('../lib/run-cli.cjs');
+  const profile = {
+    defaultCliProvider: 'claude',
+    cliProviders: {
+      claude: { kind: 'claude', vendor: 'anthropic' },
+      agy: { kind: 'agy', defaultModel: 'gemini-4-neon-high' },
+    },
+  };
+  const pick = (o) => selectCliProvider(profile, { mode: 'review', isInstalled: () => true, ...o });
+  // Without --model the Gemini-pinned agy is a real second vendor
+  assert.equal(pick({ hostVendor: 'anthropic' }).name, 'agy');
+  // With --model claude-*, agy would run Claude: that is a self-review, so it is refused instead of switched
+  const sameModel = pick({ hostVendor: 'anthropic', model: 'claude-sonnet-5.5' });
+  assert.equal(sameModel.switchedFrom, '');
+  assert.match(sameModel.error, /SELF_REVIEW_BLOCKED/);
+  // An unrecognized host model plus an explicit --provider follows the error message's own advice
+  assert.match(pick({ hostVendor: '', hostModel: 'mystery-1', multiModelHost: true }).error, /pass --provider/);
+  assert.equal(pick({ hostVendor: '', hostModel: 'mystery-1', multiModelHost: true, explicitProvider: 'agy' }).error, '');
+  // A configured vendor on a multi-model CLI does not hide what --model makes it run
+  const pinned = {
+    defaultCliProvider: 'claude',
+    cliProviders: { claude: { kind: 'claude', vendor: 'anthropic' }, agy: { kind: 'agy', vendor: 'google', defaultModel: 'gemini-4-neon-high' } },
+  };
+  const viaVendor = selectCliProvider(pinned, { mode: 'review', hostVendor: 'anthropic', model: 'claude-sonnet-5.5', isInstalled: () => true });
+  assert.match(viaVendor.error, /SELF_REVIEW_BLOCKED/);
+  assert.equal(selectCliProvider(pinned, { mode: 'review', hostVendor: 'anthropic', isInstalled: () => true }).name, 'agy');
+  // ...also when `kind` is left out and comes from the provider's name, as it does at run time
+  const noKind = { defaultCliProvider: 'claude', cliProviders: { claude: { vendor: 'anthropic' }, agy: { vendor: 'google', defaultModel: 'gemini-4-neon-high' } } };
+  assert.match(selectCliProvider(noKind, { mode: 'review', hostVendor: 'anthropic', model: 'claude-sonnet-5.5', isInstalled: () => true }).error, /SELF_REVIEW_BLOCKED/);
+  assert.match(selectCliProvider(noKind, { mode: 'review', hostVendor: 'anthropic', model: 'claude-sonnet-5.5', explicitProvider: 'agy', isInstalled: () => true }).error, /SELF_REVIEW_BLOCKED/);
+});
+
+test('run-cli review: an Antigravity host must say its model; on Claude it never gets a Claude reviewer', () => {
+  const cfgDir = tmpDir('ai-team-agyhost-cfg-');
+  const dir = tmpDir('ai-team-agyhost-');
+  try {
+    writeCliConfig(cfgDir, { fake: { kind: 'claude', command: process.execPath } }, 'fake');
+    const cli = path.resolve(__dirname, '..', 'bin', 'cli.cjs');
+    const env = { ...process.env, AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_NO_LOG: '1' };
+    delete env.AI_TEAM_HOST_MODEL;
+    delete env.AI_TEAM_PROFILE;
+    const run = (...args) => spawnSync(process.execPath, [cli, '--host', 'antigravity', 'run-cli', 'review', '--cwd', dir, ...args], { env, encoding: 'utf8' });
+    const blind = run();
+    assert.equal(blind.status, 2);
+    assert.match(blind.stderr, /\[SELF_REVIEW_BLOCKED\].*--host-model/);
+    const onClaude = run('--host-model', 'claude-sonnet-5.5');
+    assert.equal(onClaude.status, 2);
+    assert.match(onClaude.stderr, /\[SELF_REVIEW_BLOCKED\] No reviewer from a vendor other than anthropic/);
+    // On Gemini the Claude reviewer is fine: selection passes (and the run fails later only because dir is not a git repo)
+    const onGemini = run('--host-model', 'gemini-4-neon-high');
+    assert.doesNotMatch(onGemini.stderr, /SELF_REVIEW/);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('run-cli review: a Copilot host without --host-model is refused before the reviewer starts', () => {
   const cfgDir = tmpDir('ai-team-hostmodel-cfg-');
   const dir = tmpDir('ai-team-hostmodel-');

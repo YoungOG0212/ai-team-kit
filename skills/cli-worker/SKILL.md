@@ -22,7 +22,7 @@ Invoke configured headless CLI agents (`claude`, `codex`, `copilot`, `agy`, …)
 ```
 
 ### 2. Scoped Cross-Vendor Code Review (`review`)
-Reviews staged + unstaged + untracked changes (or `--ref <git_ref>`), excluding lockfiles, minified bundles and source maps. Use `--path` so the reviewer only sees files it did not write. A reviewer from a different vendor than yours is picked automatically. On a multi-model host (Copilot, Cursor, …) add `--host-model <the exact model you are running on>`, or the review is refused. Exit 2 with `[SELF_REVIEW_BLOCKED]` means no other-vendor reviewer is available: tell the user, and add `--allow-self-review` only if they accept a same-vendor review. `[MODEL_UNAVAILABLE]` means the worker's pinned model is not offered on this account: tell the user to change `defaultModel` for that provider.
+Reviews staged + unstaged + untracked changes (or `--ref <git_ref>`), excluding lockfiles, minified bundles and source maps. Use `--path` so the reviewer only sees files it did not write. A reviewer from a different vendor than yours is picked automatically. On a multi-model host (Antigravity, Copilot, Cursor, …) add `--host-model <the exact model you are running on>`, or the review is refused. Exit 2 with `[SELF_REVIEW_BLOCKED]` means no other-vendor reviewer is available: tell the user, and add `--allow-self-review` only if they accept a same-vendor review. `[MODEL_UNAVAILABLE]` means the worker's pinned model is not offered on this account: tell the user to change `defaultModel` for that provider.
 ```bash
 {{AI_TEAM_CLI}} run-cli review --cwd "<project_path>" --path "src/api" --focus "Check edge cases and error handling"
 ```
