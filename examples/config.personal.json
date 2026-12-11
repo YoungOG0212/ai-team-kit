@@ -26,8 +26,10 @@
         "deepseek": {
           "baseUrl": "https://api.deepseek.com",
           "apiKeyEnv": "DEEPSEEK_API_KEY",
-          "defaultModel": "deepseek-chat",
-          "reasonModel": "deepseek-reasoner",
+          "defaultModel": "deepseek-flash",
+          "reasonModel": "deepseek-flash",
+          "requestBody": { "thinking": { "type": "disabled" } },
+          "reasonRequestBody": { "thinking": { "type": "enabled" } },
           "external": true
         },
         "ollama": {

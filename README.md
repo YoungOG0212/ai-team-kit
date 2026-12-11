@@ -129,6 +129,24 @@ node bin/cli.cjs sessions
 
 > **Host agent timeouts:** `run-cli delegate` can run up to 10 minutes and `review`/`ask` up to 5. Many agents' shell tools time out after ~2 minutes — the bundled skills instruct the agent to raise the timeout or run in the background.
 
+## Extra API Request Fields (DeepSeek Thinking Mode)
+
+An API provider can add fields to every request it sends: `requestBody` for `status`, `chat` and `batch`, and `reasonRequestBody` for `reason`. They are merged into the request, but never replace `model`, `messages`, the token limit or `temperature`. DeepSeek no longer has a separate reasoner model (`deepseek-chat` and `deepseek-reasoner` were retired on 2026-07-24); `deepseek-flash` thinks by default and turns it on or off with `thinking`, so the default `personal` profile uses:
+
+```json
+"deepseek": {
+  "baseUrl": "https://api.deepseek.com",
+  "apiKeyEnv": "DEEPSEEK_API_KEY",
+  "defaultModel": "deepseek-flash",
+  "reasonModel": "deepseek-flash",
+  "requestBody": { "thinking": { "type": "disabled" } },
+  "reasonRequestBody": { "thinking": { "type": "enabled" } },
+  "external": true
+}
+```
+
+When a request asks for thinking (`thinking.type: "enabled"` or a `reasoning_effort`), `temperature` is left out and the longer reasoning timeout applies. An existing `config.json` is never rewritten: if yours still names `deepseek-chat` or `deepseek-reasoner`, change it as above. For deeper reasoning set `"reasonModel": "deepseek-v4-pro"` or add `"reasoning_effort": "max"` to `reasonRequestBody`.
+
 ## Run Log
 
 Each `run-cli` / `run-api` call appends one line to `~/.config/ai-team-kit/runs.jsonl`: time, command, provider, model, exit code, duration, token usage and the project folder name. Prompts, file contents and answers are never written. View recent runs with `node bin/cli.cjs runs` (`--limit <n>`, default 20, `0` shows every run in the current file; `--json`). The file rolls over at 5 MB. Turn logging off with `"logRuns": false` at the top level of `config.json` or `AI_TEAM_NO_LOG=1`.
@@ -149,7 +167,7 @@ Each installed copy of the skills calls the CLI as `node ".../cli.cjs" --host <r
 **Multi-model hosts** (Copilot, Cursor, Windsurf, Cline, OpenCode) can run models from any vendor, so the runtime alone says nothing. They pass the model they are running on, and the vendor comes from its name:
 
 ```bash
-node bin/cli.cjs --host copilot run-cli review --host-model claude-sonnet-4.5 --path src/api
+node bin/cli.cjs --host copilot run-cli review --host-model claude-sonnet-5.5 --path src/api
 ```
 
 `AI_TEAM_HOST_MODEL` does the same. Without `--host-model` (or an explicit `--provider`) a review from such a host is refused, because nobody can tell whether it would be a self-review. `--allow-self-review` turns any of these refusals into a `[SELF_REVIEW_WARNING]` and continues: use it only when you knowingly accept a same-vendor review.

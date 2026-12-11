@@ -4,6 +4,14 @@ All notable changes to `ai-team-kit` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **`requestBody` / `reasonRequestBody` on API providers**: extra request fields, the first for `status`/`chat`/`batch` and the second for `reason`. They never replace `model`, `messages`, the token limit or `temperature`, and a request that asks for thinking (`thinking.type: "enabled"` or `reasoning_effort`) sends no `temperature` and gets the reasoning timeout. A value that is not a JSON object exits `2` before any request.
+
+### Changed (default config for new installs; an existing `config.json` is not rewritten)
+- **DeepSeek**: `deepseek-chat` / `deepseek-reasoner` were retired by DeepSeek on 2026-07-24. The `personal` profile now uses `deepseek-flash` for both, with thinking off for chat/batch/status and on for `reason`.
+- **`work` profile**: `gpt-4o-mini` (shutdown 2027-01-14) → `gpt-6-luna`; `o3-mini` (shut down 2026-10-23) → `gpt-5.6-sol`, the replacements OpenAI names.
+- **`work-copilot` profile**: models Copilot has retired are replaced: `copilot-coder` `claude-sonnet-4.5` → `claude-sonnet-5.5`, `copilot-reviewer` `gpt-5` → `gpt-6.1-sol`, `copilot-light` `gpt-4.1` → `gpt-6-luna`. As before, `doctor` reminds you to confirm each pinned Copilot model on your own plan.
+
 ### Fixed
 - **`run-api`: GPT-6 and later models are sent as reasoning models.** `gpt-6-*` (and any later `gpt-N`) now get `max_completion_tokens` instead of `max_tokens`, no `temperature`, and the longer reasoning timeout, as `gpt-5*` and `o*` already did. OpenAI names `gpt-6-luna` and `gpt-6.2-sol` as replacements for `gpt-4o-mini` and `gpt-5`, so a config switched to them would otherwise send parameters those models reject.
 

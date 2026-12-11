@@ -20,8 +20,8 @@
         "company-proxy": {
           "baseUrl": "https://llm-proxy.internal.example/v1",
           "apiKeyEnv": "COMPANY_LLM_API_KEY",
-          "defaultModel": "gpt-4o-mini",
-          "reasonModel": "o3-mini",
+          "defaultModel": "gpt-6-luna",
+          "reasonModel": "gpt-5.6-sol",
           "external": false
         }
       }
