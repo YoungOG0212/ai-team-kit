@@ -573,6 +573,41 @@ test('host: --host-model / AI_TEAM_HOST_MODEL decide the host vendor; Copilot an
   });
 });
 
+test('host: Antigravity runs Gemini and Claude models, so it is multi-model; Fable models are Claude', () => {
+  const { describeHost, inferVendorFromModel } = require('../lib/config.cjs');
+  assert.deepEqual(describeHost({ hostId: 'antigravity', hostModel: '' }), { id: 'antigravity', model: '', vendor: '', multiModel: true });
+  assert.equal(describeHost({ hostId: 'antigravity', hostModel: 'gemini-4-neon-high' }).vendor, 'google');
+  assert.equal(describeHost({ hostId: 'antigravity', hostModel: 'claude-sonnet-5.5' }).vendor, 'anthropic');
+  assert.equal(describeHost({ hostId: 'gemini', hostModel: '' }).vendor, 'google');
+  assert.equal(inferVendorFromModel('claude-fable-5-2'), 'anthropic');
+  assert.equal(inferVendorFromModel('Fable 5.2'), 'anthropic');
+});
+
+test('run-cli review: an Antigravity host must say its model; on Claude it never gets a Claude reviewer', () => {
+  const cfgDir = tmpDir('ai-team-agyhost-cfg-');
+  const dir = tmpDir('ai-team-agyhost-');
+  try {
+    writeCliConfig(cfgDir, { fake: { kind: 'claude', command: process.execPath } }, 'fake');
+    const cli = path.resolve(__dirname, '..', 'bin', 'cli.cjs');
+    const env = { ...process.env, AI_TEAM_CONFIG_DIR: cfgDir, AI_TEAM_NO_LOG: '1' };
+    delete env.AI_TEAM_HOST_MODEL;
+    delete env.AI_TEAM_PROFILE;
+    const run = (...args) => spawnSync(process.execPath, [cli, '--host', 'antigravity', 'run-cli', 'review', '--cwd', dir, ...args], { env, encoding: 'utf8' });
+    const blind = run();
+    assert.equal(blind.status, 2);
+    assert.match(blind.stderr, /\[SELF_REVIEW_BLOCKED\].*--host-model/);
+    const onClaude = run('--host-model', 'claude-sonnet-5.5');
+    assert.equal(onClaude.status, 2);
+    assert.match(onClaude.stderr, /\[SELF_REVIEW_BLOCKED\] No reviewer from a vendor other than anthropic/);
+    // On Gemini the Claude reviewer is fine: selection passes (and the run fails later only because dir is not a git repo)
+    const onGemini = run('--host-model', 'gemini-4-neon-high');
+    assert.doesNotMatch(onGemini.stderr, /SELF_REVIEW/);
+  } finally {
+    fs.rmSync(cfgDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('run-cli review: a Copilot host without --host-model is refused before the reviewer starts', () => {
   const cfgDir = tmpDir('ai-team-hostmodel-cfg-');
   const dir = tmpDir('ai-team-hostmodel-');
