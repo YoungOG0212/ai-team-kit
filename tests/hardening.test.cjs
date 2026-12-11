@@ -273,15 +273,83 @@ test('api: hard quota (402 / insufficient balance) exits 42 immediately; persist
   assert.equal(parseRetryAfterMs(null), 5000);
 });
 
-test('api: HTTP 200 with non-object JSON body (e.g. null) fails instead of succeeding with empty output', async () => {
+test('api: an HTTP 200 without a usable answer fails instead of writing an empty or partial file', async () => {
+  const cases = [
+    // [label, body, expected exit code, expected error]
+    ['null', null, 1, /Unexpected response body/],
+    ['array', [], 1, /Unexpected response body/],
+    ['string', 'ok', 1, /Unexpected response body/],
+    ['number', 5, 1, /Unexpected response body/],
+    ['empty object', {}, 1, /no choices/],
+    ['no choices', { choices: [] }, 1, /no choices/],
+    ['error in a 200 (rate limit)', { error: { message: 'Rate limit exceeded' } }, 42, /QUOTA/],
+    ['error in a 200 (other)', { error: { message: 'upstream exploded' } }, 1, /API reported an error: upstream exploded/],
+    ['non-text content', { choices: [{ message: { content: 7 }, finish_reason: 'stop' }] }, 1, /Unexpected message content type \(number\)/],
+    ['empty content', OK_BODY(''), 1, /empty content/],
+    ['cut off (finish_reason=length)', { choices: [{ message: { content: 'half an ans' }, finish_reason: 'length' }] }, 1, /finish_reason=length.*--max-tokens/],
+  ];
+  for (const [label, body, expected, errorRe] of cases) {
+    await withMockApi(
+      (req, res) => reply(res, 200, body),
+      async ({ proj }) => {
+        const out = path.join(proj, 'answer.md');
+        fs.writeFileSync(out, 'EARLIER GOOD ANSWER');
+        const printed = [];
+        const origLog = console.log;
+        console.log = (line) => printed.push(String(line));
+        let code;
+        try {
+          code = await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--out', out, '--json']);
+        } finally {
+          console.log = origLog;
+        }
+        assert.equal(code, expected, label);
+        assert.match(JSON.parse(printed.at(-1)).error, errorRe, label);
+        assert.equal(fs.readFileSync(out, 'utf8'), 'EARLIER GOOD ANSWER', `${label}: --out must be left alone`);
+      }
+    );
+  }
+});
+
+test('api: message content given as text parts is joined', async () => {
   await withMockApi(
-    (req, res) => reply(res, 200, null),
+    (req, res) =>
+      reply(res, 200, { choices: [{ message: { content: [{ type: 'text', text: 'hel' }, { type: 'text', text: 'lo' }] }, finish_reason: 'stop' }] }),
     async ({ proj }) => {
-      const out = path.join(proj, 'should-not-exist.txt');
-      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--out', out]), 1);
-      assert.equal(fs.existsSync(out), false);
+      const out = path.join(proj, 'parts.md');
+      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--out', out]), 0);
+      assert.equal(fs.readFileSync(out, 'utf8'), 'hello');
     }
   );
+});
+
+test('run-cli: a failed worker keeps an earlier --out file; a killed worker says why', () => {
+  const { classifyWorkerResult } = require('../lib/run-cli.cjs');
+  const dir = tmpDir('ai-team-out-');
+  try {
+    const out = path.join(dir, 'review.md');
+    fs.writeFileSync(out, 'EARLIER GOOD REVIEW');
+    for (const res of [
+      { status: 1, stdout: 'usage limit reached', stderr: '' },
+      { status: 1, stdout: 'some error text', stderr: '' },
+      { status: 0, stdout: 'CANNOT_READ_DIFF', stderr: '' },
+      { status: null, signal: 'SIGKILL', stdout: 'partial', stderr: '' },
+    ]) {
+      const r = classifyWorkerResult(res, dir, out, 'w');
+      assert.notEqual(r.exitCode, 0);
+      assert.equal(r.writtenPath, null);
+      assert.equal(fs.readFileSync(out, 'utf8'), 'EARLIER GOOD REVIEW');
+    }
+    const killed = classifyWorkerResult({ status: null, signal: 'SIGTERM', stdout: '', stderr: '' }, dir, null, 'w');
+    assert.equal(killed.exitCode, 1);
+    assert.match(killed.errorMsg, /"w" was stopped by SIGTERM/);
+    // A successful run still writes --out
+    const ok = classifyWorkerResult({ status: 0, stdout: 'NEW REVIEW', stderr: '' }, dir, out, 'w');
+    assert.equal(ok.exitCode, 0);
+    assert.equal(fs.readFileSync(out, 'utf8'), 'NEW REVIEW');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('api: batch warms the prefix cache with one request first, and --skip-existing resumes', async () => {
