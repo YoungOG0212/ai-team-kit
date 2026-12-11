@@ -9,19 +9,19 @@
         "copilot-coder": {
           "kind": "copilot",
           "command": "copilot",
-          "defaultModel": "claude-sonnet-4.5",
+          "defaultModel": "claude-sonnet-5.5",
           "external": true
         },
         "copilot-reviewer": {
           "kind": "copilot",
           "command": "copilot",
-          "defaultModel": "gpt-5",
+          "defaultModel": "gpt-6.1-sol",
           "external": true
         },
         "copilot-light": {
           "kind": "copilot",
           "command": "copilot",
-          "defaultModel": "gpt-4.1",
+          "defaultModel": "gpt-6-luna",
           "external": true
         }
       },

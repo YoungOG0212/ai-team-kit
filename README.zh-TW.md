@@ -145,6 +145,24 @@ node bin/cli.cjs sessions
 
 ---
 
+## API 請求的額外欄位（DeepSeek 思考模式）
+
+API provider 可以在每次請求加上額外欄位：`requestBody` 用在 `status`、`chat`、`batch`，`reasonRequestBody` 用在 `reason`。這些欄位會合併進請求，但不會蓋掉 `model`、`messages`、token 上限和 `temperature`。DeepSeek 已經沒有獨立的推理模型（`deepseek-chat` 和 `deepseek-reasoner` 在 2026-07-24 停用）；`deepseek-flash` 預設會思考，要用 `thinking` 開關，所以預設的 `personal` profile 是：
+
+```json
+"deepseek": {
+  "baseUrl": "https://api.deepseek.com",
+  "apiKeyEnv": "DEEPSEEK_API_KEY",
+  "defaultModel": "deepseek-flash",
+  "reasonModel": "deepseek-flash",
+  "requestBody": { "thinking": { "type": "disabled" } },
+  "reasonRequestBody": { "thinking": { "type": "enabled" } },
+  "external": true
+}
+```
+
+請求要求思考時（`thinking.type: "enabled"` 或有 `reasoning_effort`），不會送 `temperature`，逾時也改用較長的推理時間。已經存在的 `config.json` 不會被改寫：如果你的設定還寫著 `deepseek-chat` 或 `deepseek-reasoner`，請照上面修改。想要更深的推理，可以把 `reasonModel` 改成 `deepseek-v4-pro`，或在 `reasonRequestBody` 加上 `"reasoning_effort": "max"`。
+
 ## 執行紀錄（Run Log）
 
 每次 `run-cli` / `run-api` 都會在 `~/.config/ai-team-kit/runs.jsonl` 加一行：時間、指令、供應商、模型、結束代碼、耗時、token 用量和專案資料夾名稱。提示詞、檔案內容和回答**一律不記**。用 `node bin/cli.cjs runs` 看最近幾次（`--limit <n>` 預設 20，設 `0` 會列出目前檔案裡的全部紀錄；可加 `--json`）。檔案超過 5 MB 會自動換新檔。要關掉紀錄，在 `config.json` 最外層設 `"logRuns": false`，或設環境變數 `AI_TEAM_NO_LOG=1`。
@@ -165,7 +183,7 @@ node bin/cli.cjs sessions
 **多模型主控**（Copilot、Cursor、Windsurf、Cline、OpenCode）可以跑任何一家的模型，光看主控是誰判斷不出廠牌。它們要帶上自己正在用的模型，工具再從模型名稱判斷廠牌：
 
 ```bash
-node bin/cli.cjs --host copilot run-cli review --host-model claude-sonnet-4.5 --path src/api
+node bin/cli.cjs --host copilot run-cli review --host-model claude-sonnet-5.5 --path src/api
 ```
 
 也可以用環境變數 `AI_TEAM_HOST_MODEL`。這類主控沒帶 `--host-model`（也沒用 `--provider` 指定審查者）時，審查會被拒絕，因為沒人能確定是不是自產自審。加上 `--allow-self-review` 會把這些拒絕改成 `[SELF_REVIEW_WARNING]` 警告後繼續；只在你明確接受同廠牌審查時使用。
