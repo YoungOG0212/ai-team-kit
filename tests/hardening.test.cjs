@@ -510,13 +510,19 @@ test('run-cli: review never silently self-reviews (vendor-aware provider selecti
   assert.equal(sel.switchedFrom, 'claude');
   assert.equal(sel.error, '');
 
-  // ...but only when codex is installed: otherwise refuse (never "not found in PATH", never silent self-review)
+  // ...but only when codex is installed: otherwise the next installed cross-vendor reviewer (Antigravity on Gemini)
   const noCodex = pick(personal, { hostVendor: 'anthropic', isInstalled: (c, n) => n !== 'codex' });
-  assert.equal(noCodex.switchedFrom, '');
-  assert.match(noCodex.error, /SELF_REVIEW_BLOCKED/);
-  assert.match(noCodex.error, /configured but not installed: codex/);
+  assert.equal(noCodex.name, 'agy');
+  assert.equal(noCodex.switchedFrom, 'claude');
+  assert.equal(noCodex.error, '');
+  // ...and with no cross-vendor reviewer installed at all, refuse (never "not found in PATH", never silent self-review)
+  const onlyClaude = (c, n) => n === 'claude';
+  const none = pick(personal, { hostVendor: 'anthropic', isInstalled: onlyClaude });
+  assert.equal(none.switchedFrom, '');
+  assert.match(none.error, /SELF_REVIEW_BLOCKED/);
+  assert.match(none.error, /configured but not installed: codex, agy/);
   // --allow-self-review turns the refusal into a warning and keeps the default reviewer
-  const allowed = pick(personal, { hostVendor: 'anthropic', isInstalled: (c, n) => n !== 'codex', allowSelfReview: true });
+  const allowed = pick(personal, { hostVendor: 'anthropic', isInstalled: onlyClaude, allowSelfReview: true });
   assert.equal(allowed.name, 'claude');
   assert.equal(allowed.error, '');
   assert.match(allowed.warning, /SELF_REVIEW_WARNING.*--allow-self-review/);

@@ -158,6 +158,8 @@ A provider's vendor is its `vendor` field, otherwise inferred from its model (ne
 
 **Copilot model names** depend on the Copilot plan: a model your work plan offers may be missing from a personal plan, and the other way round. A run on an unavailable model fails with `[MODEL_UNAVAILABLE]`. `doctor` reminds you about every Copilot provider whose pinned model has not been checked on this account; after a successful run, set `"modelVerified": true` on that provider to silence it.
 
+**Antigravity CLI (`agy`) as a reviewer.** The `personal` profile includes an `agy` provider pinned to a Gemini model, so with Claude Code as the host (and no Codex installed) `run-cli review` hands the diff to Antigravity. Install it with `irm https://antigravity.google/cli/install.ps1 | iex` (Windows) and run `agy` once to sign in with Google. `agy` also offers Claude models: keep its `defaultModel` on a `gemini-*` slug (`agy models` lists them), or it is no longer a second vendor; `doctor` warns when it has no model. Runs use `agy -p` with `--mode plan` for `review` / `ask` and `--mode accept-edits` for `delegate`. agy has no hard read-only switch, so a `review` / `ask` run is audited with git afterwards: any file it changed is reverted and the run fails with `[SCOPE_VIOLATION]` (exit 44). Headless agy denies shell commands and then exits 0 with no answer; the kit reports that as `[NO_OUTPUT]` (exit 1). A high-effort Gemini review can take several minutes, so the default `timeoutMs` for `agy` is 15 minutes.
+
 ## Project-Level Compliance Guardrail (`.ai-team.json`)
 
 Place a `.ai-team.json` file at your company repository root — or once in a parent folder such as `~/work/` to cover every repository below it:
@@ -174,7 +176,7 @@ Place a `.ai-team.json` file at your company repository root — or once in a pa
 | Key | Type | Meaning |
 | :--- | :--- | :--- |
 | `allowExternalApi` | boolean | `false` blocks every provider that is `external: true` or whose URL is not localhost / in `allowedHosts`. CLI providers (Claude Code / Codex / Copilot) are always treated as external: `"external": false` in the config is ignored for them. |
-| `blockedProviders` | string[] | Providers that are always blocked. API providers match by name; CLI providers match by name **or** `kind` (`claude` / `codex` / `copilot`), so a renamed CLI provider is still blocked. |
+| `blockedProviders` | string[] | Providers that are always blocked. API providers match by name; CLI providers match by name **or** `kind` (`claude` / `codex` / `copilot` / `agy`), so a renamed CLI provider is still blocked. |
 | `allowedProviders` | string[] | If present, only these providers may run. API providers match by name; CLI providers match by `kind` only (list `copilot` to allow `copilot-coder`, `copilot-reviewer`, …), so a CLI cannot borrow an allowed name. |
 | `allowedHosts` | string[] | If present, API base URLs must match: `host` (any port) or `host:port` (exact). |
 | `root` | boolean | `true` stops the upward search, so parent-folder policies no longer apply. |

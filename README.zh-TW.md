@@ -174,6 +174,8 @@ Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推�
 
 **Copilot 的模型名稱**要看 Copilot 方案：公司方案能用的模型，個人方案不一定有，反過來也一樣。用到不能用的模型時，會以 `[MODEL_UNAVAILABLE]` 失敗。`doctor` 會提醒每一個「指定了模型、但還沒在這個帳號上確認過」的 Copilot provider；實際跑成功之後，在該 provider 加上 `"modelVerified": true` 就不會再提醒。
 
+**用 Antigravity CLI（`agy`）當審查者。** `personal` Profile 內建一個指定 Gemini 模型的 `agy` provider，所以 Claude Code 當主控、又沒裝 Codex 時，`run-cli review` 會把 diff 交給 Antigravity 審查。Windows 用 `irm https://antigravity.google/cli/install.ps1 | iex` 安裝，再執行一次 `agy` 用 Google 帳號登入。`agy` 也能跑 Claude 模型：`defaultModel` 要維持 `gemini-*`（`agy models` 會列出可用名稱），否則就不算不同廠牌；沒有指定模型時，`doctor` 會提醒。執行方式是 `agy -p`，`review` / `ask` 加 `--mode plan`，`delegate` 加 `--mode accept-edits`。agy 沒有硬性的唯讀開關，所以 `review` / `ask` 跑完後會用 git 檢查：它改過的檔案一律還原，並以 `[SCOPE_VIOLATION]`（exit 44）失敗。背景模式的 agy 會拒絕執行指令，接著什麼都不回答、仍然 exit 0；kit 會把這種情況回報為 `[NO_OUTPUT]`（exit 1）。高強度的 Gemini 審查可能要好幾分鐘，所以 `agy` 預設的 `timeoutMs` 是 15 分鐘。
+
 ---
 
 ## 專案級合規護欄（`.ai-team.json`）
@@ -192,7 +194,7 @@ Provider 的廠牌優先取自 `vendor` 欄位，其次依模型名稱自動推�
 | 欄位 | 型別 | 說明 |
 | :--- | :--- | :--- |
 | `allowExternalApi` | boolean | 設為 `false` 時，阻擋所有 `external: true` 或網址非本機 / 不在 `allowedHosts` 的 Provider。CLI Provider（Claude Code / Codex / Copilot）一律視為外部服務，設定檔裡的 `"external": false` 對它們無效。 |
-| `blockedProviders` | string[] | 永遠封鎖的 Provider。API Provider 比對名稱；CLI Provider 比對名稱**或** `kind`（`claude` / `codex` / `copilot`），所以 CLI Provider 改名後一樣會被擋下。 |
+| `blockedProviders` | string[] | 永遠封鎖的 Provider。API Provider 比對名稱；CLI Provider 比對名稱**或** `kind`（`claude` / `codex` / `copilot` / `agy`），所以 CLI Provider 改名後一樣會被擋下。 |
 | `allowedProviders` | string[] | 若有設定，只允許名單內的 Provider 執行。API Provider 比對名稱；CLI Provider 只比對 `kind`（列出 `copilot` 即允許 `copilot-coder`、`copilot-reviewer` 等），CLI 無法冒用名單上的名稱。 |
 | `allowedHosts` | string[] | 若有設定，API Base URL 必須符合名單：可寫 `host`（不限 port）或 `host:port`（精確比對）。 |
 | `root` | boolean | 設為 `true` 時停止繼續往上層目錄搜尋，不再套用父層資料夾的政策。 |

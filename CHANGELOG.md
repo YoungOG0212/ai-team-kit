@@ -4,6 +4,11 @@ All notable changes to `ai-team-kit` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Antigravity CLI (`agy`) as a CLI worker.** New `kind: "agy"`, run as `agy -p ... --output-format text` with `--mode plan` for `review` / `ask` and `--mode accept-edits` for `delegate`; review diffs and long prompts go through a staged `.ai/` file. The `personal` profile gains an `agy` provider pinned to `gemini-4-neon-high` (15-minute timeout), so a Claude Code host with no Codex installed now gets a Gemini reviewer instead of `[SELF_REVIEW_BLOCKED]`. `agy` is a multi-model CLI (it also offers Claude models): its vendor comes from its model, and `doctor` warns when it has none and reminds you to verify a pinned one, as for Copilot. Policy files treat `agy` as a known CLI kind.
+- **Read-only audit for CLIs without a hard read-only switch (`agy`).** `review` and `ask` snapshot git before the run and compare afterwards; any change is reverted and the run fails with `[SCOPE_VIOLATION] Read-only ... run modified files` (exit 44). Outside a git repository the kit prints `[READ_ONLY_WARN]` instead.
+- **`[NO_OUTPUT]`:** headless agy exits 0 with no answer when it was denied a tool; that now fails with exit 1 (or 42 when stderr reports a quota).
+
 ### Changed
 - **`run-cli` and `run-api` are split into small modules; behavior is unchanged.** `lib/run-cli.cjs` (1,044 lines) and `lib/run-api.cjs` (895 lines) are now short entry points (168 and 119 lines) that load the config and run the shared checks; each job lives in its own file under `lib/cli/` (arguments, provider commands, reviewer selection, sessions, staging, diff, worker, and one file per mode) and `lib/api/` (arguments, HTTP client, text helpers, status/chat, batch). The largest file is now 272 lines. Old and new code were compared on 1,761 generated inputs (provider commands, worker results, API bodies, usage lines) and give identical results.
 - **Less repeated code.** Per-CLI command tables replace three copies of almost the same argument lists; review, ask and delegate share one `runWorker`; API modes share one `callProvider`; `.ai/` staging reuses `locateGit`.
