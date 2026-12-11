@@ -4,6 +4,13 @@ All notable changes to `ai-team-kit` are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **`run-api`: GPT-6 and later models are sent as reasoning models.** `gpt-6-*` (and any later `gpt-N`) now get `max_completion_tokens` instead of `max_tokens`, no `temperature`, and the longer reasoning timeout, as `gpt-5*` and `o*` already did. OpenAI names `gpt-6-luna` and `gpt-6.2-sol` as replacements for `gpt-4o-mini` and `gpt-5`, so a config switched to them would otherwise send parameters those models reject.
+
+### CI
+- `actions/checkout` and `actions/setup-node` moved from v4 to v7 (both now run on Node 24 on the runner; the v5–v7 breaking changes cover npm caching with `packageManager` and `NODE_AUTH_TOKEN` with `registry-url`, neither of which this workflow uses).
+- Tests also run on Node 24 and Node 26, the current LTS lines. Node 18 and 20 stay in the matrix because `engines` still promises `>=18`, although both have reached end of life upstream.
+
 ### Changed
 - **`run-cli` and `run-api` are split into small modules; behavior is unchanged.** `lib/run-cli.cjs` (1,044 lines) and `lib/run-api.cjs` (895 lines) are now short entry points (168 and 119 lines) that load the config and run the shared checks; each job lives in its own file under `lib/cli/` (arguments, provider commands, reviewer selection, sessions, staging, diff, worker, and one file per mode) and `lib/api/` (arguments, HTTP client, text helpers, status/chat, batch). The largest file is now 272 lines. Old and new code were compared on 1,761 generated inputs (provider commands, worker results, API bodies, usage lines) and give identical results.
 - **Less repeated code.** Per-CLI command tables replace three copies of almost the same argument lists; review, ask and delegate share one `runWorker`; API modes share one `callProvider`; `.ai/` staging reuses `locateGit`.
