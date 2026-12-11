@@ -2,6 +2,17 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [2.2.2] - 2026-12-11
+
+### Fixed
+- **`run-api`: an HTTP 200 must carry a real answer.** A body with `error` (some gateways and proxies report a rate limit this way), without `choices`, or with non-text content now fails instead of counting as an empty success. A rate limit or quota reported like this exits `42`.
+- **`run-api chat` / `reason` refuse empty or cut-off answers**, as `batch` already did: an empty reply or `finish_reason` other than `stop` (for example `length`) exits `1` and writes no `--out` file. Content sent as text parts (`[{ type: 'text', text }]`) is joined.
+- **`run-cli`: a failed worker no longer overwrites `--out`.** Only a successful answer is written, so a review that hits a quota keeps the earlier good `review.md`.
+- **`run-cli`: a worker killed by a signal says so** (`CLI provider "x" was stopped by SIGTERM before it finished`) instead of failing with no message.
+
+### Docs
+- Corrected the 2.0.0 note about HTTP 200 bodies: `null` used to fail with a `TypeError`, not succeed.
+
 ## [2.2.1] - 2026-12-11
 
 ### Changed
@@ -46,7 +57,7 @@ This is the major release that should have carried the `eval` removal: 1.4.1 rem
 - **BREAKING** (shipped in 1.4.1, released properly here): `ai-team-kit eval` is gone. Running it now prints a clear "has been removed" message and exits `2` instead of `Unknown command`.
 - `ai-team-kit runs` no longer has a `tag` column and `AI_TEAM_RUN_TAG` is no longer recorded; both only existed for `eval`. A failed run now always shows `exit <code>`.
 - `run-cli` and `run-api` are split into focused helpers and one function per mode (`status`, `review`, `ask`/`delegate`, `chat`/`reason`, `batch`, plus `prepareCliRun`, `finishResult`, and `callOpenAICompatible`). Behaviour, output and exit codes are unchanged.
-- `run-api` now rejects HTTP 200 responses with non-object JSON bodies (e.g. `null`) instead of returning empty output with exit `0`.
+- `run-api` now rejects HTTP 200 responses whose JSON body is not an object: arrays, strings and numbers used to return empty output with exit `0`, and `null` now fails with a clear message instead of a `TypeError`.
 - Added npm package metadata (`files` whitelist, `repository`, `homepage`, `bugs`) in `package.json` for clean tarball publishing.
 
 ### Documentation
