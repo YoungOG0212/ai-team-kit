@@ -6,7 +6,7 @@ All notable changes to `ai-team-kit` are documented in this file.
 
 ### Added
 - **Antigravity CLI (`agy`) as a CLI worker.** New `kind: "agy"`, run as `agy -p ... --output-format text` with `--mode plan` for `review` / `ask` and `--mode accept-edits` for `delegate`; review diffs and long prompts go through a staged `.ai/` file. The `personal` profile gains an `agy` provider pinned to `gemini-4-neon-high` (15-minute timeout), so a Claude Code host with no Codex installed now gets a Gemini reviewer instead of `[SELF_REVIEW_BLOCKED]`. `agy` is a multi-model CLI (it also offers Claude models): its vendor comes from its model, and `doctor` warns when it has none and reminds you to verify a pinned one, as for Copilot. Policy files treat `agy` as a known CLI kind.
-- **Read-only audit for CLIs without a hard read-only switch (`agy`).** `review` and `ask` snapshot git before the run and compare afterwards; any change is reverted and the run fails with `[SCOPE_VIOLATION] Read-only ... run modified files` (exit 44). Outside a git repository the kit prints `[READ_ONLY_WARN]` instead.
+- **Read-only audit for CLIs without a hard read-only switch (`agy`).** `review` and `ask` snapshot git before the run and compare afterwards; any change fails the run with `[SCOPE_VIOLATION] Files changed during a read-only ... run` (exit 44). Nothing is reverted: during a run of several minutes the change may be the user's own (seen in a real run). A repository that cannot be snapshotted fails the run before it starts; outside a git repository the kit prints `[READ_ONLY_WARN]` and runs unguarded.
 - **`[NO_OUTPUT]`:** headless agy exits 0 with no answer when it was denied a tool; that now fails with exit 1 (or 42 when stderr reports a quota).
 
 ### Changed

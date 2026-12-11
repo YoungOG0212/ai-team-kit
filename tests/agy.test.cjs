@@ -155,7 +155,7 @@ test('agy: a Claude Code host picks agy for review and agy reads the diff from a
   }
 });
 
-test('agy: a read-only ask/review that edits files is reverted and fails with exit 44', { skip: !hasGit() && 'git not installed' }, () => {
+test('agy: a read-only ask that changes files fails with exit 44 and reverts nothing', { skip: !hasGit() && 'git not installed' }, () => {
   const cfgDir = tmpDir('ai-team-agy-cfg-');
   const repo = tmpDir('ai-team-agy-repo-');
   try {
@@ -163,20 +163,23 @@ test('agy: a read-only ask/review that edits files is reverted and fails with ex
     initRepo(repo);
     const target = path.join(repo, 'app.js');
 
+    // Nothing is reverted: a change during a minutes-long run may be the user's own edit, not the worker's
     const ask = runKit(cfgDir, ['run-cli', 'ask', '--provider', 'agy', '--cwd', repo, '--prompt', 'look'], { FAKE_AGY_WRITE: target });
     assert.equal(ask.status, 44, ask.stderr);
-    assert.match(ask.stderr, /\[SCOPE_VIOLATION\] Read-only ask run modified files: app\.js/);
-    assert.match(ask.stderr, /\[SCOPE_REVERTED\] Reverted out-of-scope files: app\.js/);
-    assert.equal(fs.readFileSync(target, 'utf8'), 'module.exports = 1;\n');
+    assert.match(ask.stderr, /\[SCOPE_VIOLATION\] Files changed during a read-only ask run .*nothing was reverted.*: app\.js/);
+    assert.doesNotMatch(ask.stderr, /SCOPE_REVERTED/);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'changed by agy\n');
+    execFileSync('git', ['checkout', '-q', '--', 'app.js'], { cwd: repo });
 
-    // A new file is removed too; --json reports what happened
+    // A new file is reported too, and kept; --json says what happened
     const created = path.join(repo, 'new.txt');
     const json = runKit(cfgDir, ['run-cli', 'ask', '--provider', 'agy', '--cwd', repo, '--prompt', 'look', '--json'], { FAKE_AGY_WRITE: created });
     assert.equal(json.status, 44);
     const out = JSON.parse(json.stdout);
     assert.deepEqual(out.outOfScope, ['new.txt']);
-    assert.deepEqual(out.reverted, ['new.txt']);
-    assert.equal(fs.existsSync(created), false);
+    assert.equal(out.reverted, undefined);
+    assert.equal(fs.existsSync(created), true);
+    fs.rmSync(created);
 
     // A well-behaved run passes
     const clean = runKit(cfgDir, ['run-cli', 'ask', '--provider', 'agy', '--cwd', repo, '--prompt', 'look', '--json']);
