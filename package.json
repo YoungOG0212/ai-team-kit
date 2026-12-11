@@ -25,7 +25,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test tests/kit.test.cjs tests/hardening.test.cjs tests/v130.test.cjs tests/scope-hardening.test.cjs tests/runlog.test.cjs tests/sessions.test.cjs tests/agy.test.cjs"
+    "test": "node --test tests/kit.test.cjs tests/hardening.test.cjs tests/v130.test.cjs tests/scope-hardening.test.cjs tests/runlog.test.cjs tests/sessions.test.cjs tests/request-body.test.cjs tests/agy.test.cjs"
   },
   "engines": {
     "node": ">=18.0.0"
