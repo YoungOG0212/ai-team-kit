@@ -587,6 +587,11 @@ test('host: Antigravity runs Gemini and Claude models, so it is multi-model; Fab
   assert.equal(inferVendorFromModel('o3-mini'), 'openai');
   assert.equal(inferVendorFromModel('gemini-2.5-pro2'), 'google');
   assert.equal(inferVendorFromModel('deepseek-flash'), 'deepseek');
+  assert.equal(inferVendorFromModel('us.openai.gpt-oss-120b-1:0'), 'openai');
+  assert.equal(inferVendorFromModel('openai/qwen-3-coder'), 'alibaba');
+  // An unrecognized host model does not erase a single-vendor host's vendor
+  assert.equal(describeHost({ hostId: 'claude', hostModel: 'auto' }).vendor, 'anthropic');
+  assert.equal(describeHost({ hostId: 'antigravity', hostModel: 'auto' }).vendor, '');
 });
 
 test('review selection: --model is applied to the alternative reviewer; --provider overrides an unknown host model', () => {
@@ -608,6 +613,14 @@ test('review selection: --model is applied to the alternative reviewer; --provid
   // An unrecognized host model plus an explicit --provider follows the error message's own advice
   assert.match(pick({ hostVendor: '', hostModel: 'mystery-1', multiModelHost: true }).error, /pass --provider/);
   assert.equal(pick({ hostVendor: '', hostModel: 'mystery-1', multiModelHost: true, explicitProvider: 'agy' }).error, '');
+  // A configured vendor on a multi-model CLI does not hide what --model makes it run
+  const pinned = {
+    defaultCliProvider: 'claude',
+    cliProviders: { claude: { kind: 'claude', vendor: 'anthropic' }, agy: { kind: 'agy', vendor: 'google', defaultModel: 'gemini-4-neon-high' } },
+  };
+  const viaVendor = selectCliProvider(pinned, { mode: 'review', hostVendor: 'anthropic', model: 'claude-sonnet-5.5', isInstalled: () => true });
+  assert.match(viaVendor.error, /SELF_REVIEW_BLOCKED/);
+  assert.equal(selectCliProvider(pinned, { mode: 'review', hostVendor: 'anthropic', isInstalled: () => true }).name, 'agy');
 });
 
 test('run-cli review: an Antigravity host must say its model; on Claude it never gets a Claude reviewer', () => {
