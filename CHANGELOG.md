@@ -2,6 +2,14 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [2.2.3] - 2026-12-11
+
+### Fixed
+- **`run-api`: embedded HTTP status codes (`429` / `402`) in error bodies are handled consistently.** Gateways returning HTTP `200` or `503` with `{ "error": { "code": 429 } }` (or `"status": 429`) now back off and retry before exiting `42`; embedded `402` aborts immediately with `exit 42`; non-HTTP vendor codes (e.g. `1302` on HTTP `429`) no longer mask the outer HTTP status; and non-200 bodies with `{ "error": null }` fall back to the response text.
+- **`run-api`: only text content parts are joined, and refusals say so.** `thinking`, `reasoning`, and `refusal` parts in multimodal arrays are no longer concatenated into answers, and refusal-only replies report `Model refused the request: ...` instead of generic empty content.
+- **`run-cli`: scope violations (`exit 44`) no longer overwrite `--out`.** Writing `--out` now happens in `finishResult` after the post-run scope audit passes, keeping `classifyWorkerResult` pure.
+- **`run-cli status`: signal-killed and timed-out probes explain why** (`stopped by SIGTERM` / `timed out`) in both text and `--json` output.
+
 ## [2.2.2] - 2026-12-11
 
 ### Fixed
