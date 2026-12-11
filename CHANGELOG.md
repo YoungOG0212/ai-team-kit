@@ -2,7 +2,7 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-12
 
 ### Added
 - **Antigravity CLI (`agy`) as a CLI worker.** New `kind: "agy"`, run as `agy -p ... --output-format text` with `--mode plan` for `review` / `ask` and `--mode accept-edits` for `delegate`; review diffs and long prompts go through a staged `.ai/` file. The `personal` profile gains an `agy` provider pinned to `gemini-4-neon-high` (15-minute timeout), so a Claude Code host with no Codex installed now gets a Gemini reviewer instead of `[SELF_REVIEW_BLOCKED]`. `agy` is a multi-model CLI (it also offers Claude models): its vendor comes from its model, and `doctor` warns when it has none and reminds you to verify a pinned one, as for Copilot. Policy files treat `agy` as a known CLI kind.
