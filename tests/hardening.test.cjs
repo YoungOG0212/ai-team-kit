@@ -621,6 +621,10 @@ test('review selection: --model is applied to the alternative reviewer; --provid
   const viaVendor = selectCliProvider(pinned, { mode: 'review', hostVendor: 'anthropic', model: 'claude-sonnet-5.5', isInstalled: () => true });
   assert.match(viaVendor.error, /SELF_REVIEW_BLOCKED/);
   assert.equal(selectCliProvider(pinned, { mode: 'review', hostVendor: 'anthropic', isInstalled: () => true }).name, 'agy');
+  // ...also when `kind` is left out and comes from the provider's name, as it does at run time
+  const noKind = { defaultCliProvider: 'claude', cliProviders: { claude: { vendor: 'anthropic' }, agy: { vendor: 'google', defaultModel: 'gemini-4-neon-high' } } };
+  assert.match(selectCliProvider(noKind, { mode: 'review', hostVendor: 'anthropic', model: 'claude-sonnet-5.5', isInstalled: () => true }).error, /SELF_REVIEW_BLOCKED/);
+  assert.match(selectCliProvider(noKind, { mode: 'review', hostVendor: 'anthropic', model: 'claude-sonnet-5.5', explicitProvider: 'agy', isInstalled: () => true }).error, /SELF_REVIEW_BLOCKED/);
 });
 
 test('run-cli review: an Antigravity host must say its model; on Claude it never gets a Claude reviewer', () => {
