@@ -1,15 +1,12 @@
 #!/usr/bin/env node
 'use strict';
 
-const { loadConfig, saveConfig, buildDefaultConfig, getActiveProfile } = require('../lib/config.cjs');
 const path = require('path');
-const { findProjectPolicies, findNestedPolicyFiles } = require('../lib/policy.cjs');
-const { runCliMain } = require('../lib/run-cli.cjs');
-const { runApiMain } = require('../lib/run-api.cjs');
-const { installKit, uninstallKit, detectEnvironment } = require('../lib/installer.cjs');
-const { runDoctor, formatDoctorReport } = require('../lib/doctor.cjs');
+const { loadConfig, saveConfig, buildDefaultConfig, getActiveProfile } = require('../lib/config.cjs');
 const { startRun, finishRun, readRuns, formatRuns, getRunsPath } = require('../lib/runlog.cjs');
-const { listSessions, formatSessions, getSessionsPath } = require('../lib/sessions.cjs');
+
+// Every other module is loaded by the command that needs it, so e.g. `run-api` never loads the CLI worker.
+const lib = (name) => require(`../lib/${name}.cjs`);
 
 function printHelp() {
   console.log(`ai-team-kit — Portable multi-AI collaboration kit
@@ -98,7 +95,7 @@ async function main() {
     const rawTargets = readFlagValue(argv, '--targets');
     const targets = rawTargets ? rawTargets.split(',').map((s) => s.trim()).filter(Boolean) : [];
     const dryRun = argv.includes('--dry-run');
-    const res = installKit({ targets, dryRun });
+    const res = lib('installer').installKit({ targets, dryRun });
     console.log(`ai-team-kit ${dryRun ? '(dry-run) ' : ''}install complete`);
     console.log('Runtime:', res.runtimeDir);
     console.log('Targets:', res.targets.join(', ') || '(none)');
@@ -112,7 +109,7 @@ async function main() {
 
   if (cmd === 'uninstall') {
     const dryRun = argv.includes('--dry-run');
-    const res = uninstallKit({ dryRun, removeConfig: argv.includes('--remove-config') });
+    const res = lib('installer').uninstallKit({ dryRun, removeConfig: argv.includes('--remove-config') });
     console.log(`ai-team-kit ${dryRun ? '(dry-run) ' : ''}uninstall complete`);
     for (const p of res.removed) console.log(`  removed ${p}`);
     for (const p of res.skipped) console.log(`  kept ${p} (not installed by ai-team-kit)`);
@@ -156,11 +153,11 @@ async function main() {
     const cwd = readFlagValue(argv, '--cwd') || process.cwd();
     const overrideProfile = readFlagValue(argv, '--profile');
     const asJson = argv.includes('--json');
-    const report = runDoctor({ cwd, overrideProfile });
+    const report = lib('doctor').runDoctor({ cwd, overrideProfile });
     if (asJson) {
       console.log(JSON.stringify(report, null, 2));
     } else {
-      console.log(formatDoctorReport(report));
+      console.log(lib('doctor').formatDoctorReport(report));
     }
     process.exitCode = report.ok ? 0 : 1;
     return;
@@ -170,14 +167,14 @@ async function main() {
     const cwd = readFlagValue(argv, '--cwd') || process.cwd();
     const asJson = argv.includes('--json');
     const scanWarnings = [];
-    const policies = findProjectPolicies(cwd);
-    const nested = findNestedPolicyFiles(cwd, {
+    const policies = lib('policy').findProjectPolicies(cwd);
+    const nested = lib('policy').findNestedPolicyFiles(cwd, {
       warn: (m) => {
         scanWarnings.push(m);
         if (!asJson) console.error(m);
       },
     })
-      .map((p) => findProjectPolicies(path.dirname(p))[0])
+      .map((p) => lib('policy').findProjectPolicies(path.dirname(p))[0])
       .filter(Boolean);
     const broken = [...policies, ...nested].some((f) => Boolean(f.parseError));
     if (asJson) {
@@ -227,7 +224,7 @@ async function main() {
     const asJson = argv.includes('--json');
     const { config, path: cfgPath, exists } = loadConfig();
     const { name, profile } = getActiveProfile(config, overrideProfile);
-    const env = detectEnvironment();
+    const env = lib('installer').detectEnvironment();
     if (asJson) {
       console.log(
         JSON.stringify({
@@ -262,7 +259,8 @@ async function main() {
     startRun(cmd, argv.slice(1));
     let code = 1;
     try {
-      code = cmd === 'run-cli' ? runCliMain(argv.slice(1)) : await runApiMain(argv.slice(1));
+      code =
+        cmd === 'run-cli' ? lib('run-cli').runCliMain(argv.slice(1)) : await lib('run-api').runApiMain(argv.slice(1));
     } finally {
       finishRun(code);
     }
@@ -288,11 +286,11 @@ async function main() {
     const rest = argv.slice(1);
     const limitRaw = readFlagValue(rest, '--limit');
     const limit = limitRaw ? parseInt(limitRaw, 10) : 20;
-    const rows = listSessions(Number.isFinite(limit) ? limit : 20);
+    const rows = lib('sessions').listSessions(Number.isFinite(limit) ? limit : 20);
     if (rest.includes('--json')) {
-      console.log(JSON.stringify({ ok: true, exitCode: 0, file: getSessionsPath(), sessions: rows }));
+      console.log(JSON.stringify({ ok: true, exitCode: 0, file: lib('sessions').getSessionsPath(), sessions: rows }));
     } else {
-      console.log(formatSessions(rows));
+      console.log(lib('sessions').formatSessions(rows));
     }
     process.exitCode = 0;
     return;
