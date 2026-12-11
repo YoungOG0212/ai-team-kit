@@ -7,6 +7,11 @@ All notable changes to `ai-team-kit` are documented in this file.
 ### Fixed
 - **An Antigravity host is now a multi-model host, so it can no longer get a same-vendor review.** The Antigravity app runs Claude models as well as Gemini, but `--host antigravity` used to mean "Google": with a Claude model running there, `run-cli review` could hand Claude-written code to a Claude reviewer. Antigravity now joins Copilot, Cursor and the other multi-model hosts: a review must pass `--host-model <the model in use>` (or `--provider`), or it is refused with `[SELF_REVIEW_BLOCKED]`. The skills tell the host agent to add it. Gemini CLI (`--host gemini`) still counts as Google.
 - **Model names with `fable` are recognized as Anthropic**, so a host on a Claude Fable model is known to be Claude.
+- **`--model` now counts when the reviewer is switched.** With `--model claude-*` from a Claude host, the kit used to switch to `agy` (pinned to Gemini) and then run it on the Claude model: a self-review. The alternative reviewer is now judged by the model it will actually run, so this is refused. `--host agy` is also treated as a multi-model host.
+- **An unrecognized `--host-model` plus `--provider` is no longer refused.** The refusal told the user to pass `--provider`, but doing so still failed; an explicit reviewer now goes through, as it already did on multi-model hosts without a model.
+- **OpenAI models are recognized with a prefix or in a display name** (`openai/gpt-5.4` from OpenRouter, "OpenAI GPT-OSS 120B"), instead of being refused as an unknown vendor.
+
+Found by a cross-vendor review of this change (Antigravity CLI on Gemini, run through `run-cli review` from a Claude Code host).
 
 ## [2.3.0] - 2026-12-12
 

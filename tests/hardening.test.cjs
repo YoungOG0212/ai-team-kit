@@ -581,6 +581,33 @@ test('host: Antigravity runs Gemini and Claude models, so it is multi-model; Fab
   assert.equal(describeHost({ hostId: 'gemini', hostModel: '' }).vendor, 'google');
   assert.equal(inferVendorFromModel('claude-fable-5-2'), 'anthropic');
   assert.equal(inferVendorFromModel('Fable 5.2'), 'anthropic');
+  assert.equal(describeHost({ hostId: 'agy', hostModel: '' }).multiModel, true);
+  assert.equal(inferVendorFromModel('openai/gpt-5.4'), 'openai');
+  assert.equal(inferVendorFromModel('OpenAI GPT-OSS 120B'), 'openai');
+  assert.equal(inferVendorFromModel('o3-mini'), 'openai');
+  assert.equal(inferVendorFromModel('gemini-2.5-pro2'), 'google');
+  assert.equal(inferVendorFromModel('deepseek-flash'), 'deepseek');
+});
+
+test('review selection: --model is applied to the alternative reviewer; --provider overrides an unknown host model', () => {
+  const { selectCliProvider } = require('../lib/run-cli.cjs');
+  const profile = {
+    defaultCliProvider: 'claude',
+    cliProviders: {
+      claude: { kind: 'claude', vendor: 'anthropic' },
+      agy: { kind: 'agy', defaultModel: 'gemini-4-neon-high' },
+    },
+  };
+  const pick = (o) => selectCliProvider(profile, { mode: 'review', isInstalled: () => true, ...o });
+  // Without --model the Gemini-pinned agy is a real second vendor
+  assert.equal(pick({ hostVendor: 'anthropic' }).name, 'agy');
+  // With --model claude-*, agy would run Claude: that is a self-review, so it is refused instead of switched
+  const sameModel = pick({ hostVendor: 'anthropic', model: 'claude-sonnet-5.5' });
+  assert.equal(sameModel.switchedFrom, '');
+  assert.match(sameModel.error, /SELF_REVIEW_BLOCKED/);
+  // An unrecognized host model plus an explicit --provider follows the error message's own advice
+  assert.match(pick({ hostVendor: '', hostModel: 'mystery-1', multiModelHost: true }).error, /pass --provider/);
+  assert.equal(pick({ hostVendor: '', hostModel: 'mystery-1', multiModelHost: true, explicitProvider: 'agy' }).error, '');
 });
 
 test('run-cli review: an Antigravity host must say its model; on Claude it never gets a Claude reviewer', () => {
