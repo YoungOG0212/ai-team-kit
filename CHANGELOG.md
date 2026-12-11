@@ -2,6 +2,13 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **`run-cli` and `run-api` are split into small modules; behavior is unchanged.** `lib/run-cli.cjs` (1,044 lines) and `lib/run-api.cjs` (895 lines) are now short entry points (168 and 119 lines) that load the config and run the shared checks; each job lives in its own file under `lib/cli/` (arguments, provider commands, reviewer selection, sessions, staging, diff, worker, and one file per mode) and `lib/api/` (arguments, HTTP client, text helpers, status/chat, batch). The largest file is now 272 lines. Old and new code were compared on 1,761 generated inputs (provider commands, worker results, API bodies, usage lines) and give identical results.
+- **Less repeated code.** Per-CLI command tables replace three copies of almost the same argument lists; review, ask and delegate share one `runWorker`; API modes share one `callProvider`; `.ai/` staging reuses `locateGit`.
+- **The CLI loads only what a command needs** (for example `run-api` no longer loads the CLI worker), so each command starts 5–13 ms sooner.
+
 ## [2.2.3] - 2026-12-11
 
 ### Fixed
