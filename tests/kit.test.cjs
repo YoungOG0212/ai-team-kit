@@ -223,6 +223,9 @@ test('helpers: quota detection, reasoning models, fence extraction, lockfile glo
   assert.equal(isOpenAIReasoningModel('gpt-6.2-sol'), true);
   assert.equal(isOpenAIReasoningModel('gpt-4o-mini'), false);
   assert.equal(isOpenAIReasoningModel('gpt-4.1'), false);
+  assert.equal(isOpenAIReasoningModel('gpt-35-turbo'), false);
+  assert.equal(isOpenAIReasoningModel('gpt-35-turbo-16k'), false);
+  assert.equal(isOpenAIReasoningModel('gpt-10'), true);
   assert.equal(isOpenAIReasoningModel('deepseek-reasoner'), false);
 
   assert.equal(stripOuterCodeFences('```ts\nconst x = 1;\n```'), 'const x = 1;');
