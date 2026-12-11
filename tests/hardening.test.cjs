@@ -283,14 +283,20 @@ test('api: an HTTP 200 without a usable answer fails instead of writing an empty
     ['empty object', {}, 1, /no choices/],
     ['no choices', { choices: [] }, 1, /no choices/],
     ['error in a 200 (rate limit)', { error: { message: 'Rate limit exceeded' } }, 42, /QUOTA/],
+    ['error in a 200 (numeric code 429)', { error: { code: 429, message: 'Provider returned error' } }, 42, /QUOTA/],
+    ['error in a 200 (numeric code 402)', { error: { code: 402, message: 'More credits required' } }, 42, /QUOTA/],
+    ['error in a 200 (string code "429")', { error: { code: '429', message: 'Busy' } }, 42, /QUOTA/],
+    ['error in a 200 (word code + numeric status 429)', { error: { code: 'rate_limit_exceeded', status: 429, message: 'Busy' } }, 42, /QUOTA/],
     ['error in a 200 (other)', { error: { message: 'upstream exploded' } }, 1, /API reported an error: upstream exploded/],
     ['non-text content', { choices: [{ message: { content: 7 }, finish_reason: 'stop' }] }, 1, /Unexpected message content type \(number\)/],
+    ['only thinking parts', { choices: [{ message: { content: [{ type: 'thinking', text: 'internal' }] }, finish_reason: 'stop' }] }, 1, /empty content/],
+    ['refusal-only part', { choices: [{ message: { content: [{ type: 'refusal', text: 'cannot comply' }] }, finish_reason: 'stop' }] }, 1, /Model refused.*cannot comply/],
     ['empty content', OK_BODY(''), 1, /empty content/],
     ['cut off (finish_reason=length)', { choices: [{ message: { content: 'half an ans' }, finish_reason: 'length' }] }, 1, /finish_reason=length.*--max-tokens/],
   ];
   for (const [label, body, expected, errorRe] of cases) {
     await withMockApi(
-      (req, res) => reply(res, 200, body),
+      (req, res) => reply(res, 200, body, { 'Retry-After': '0' }),
       async ({ proj }) => {
         const out = path.join(proj, 'answer.md');
         fs.writeFileSync(out, 'EARLIER GOOD ANSWER');
@@ -311,10 +317,87 @@ test('api: an HTTP 200 without a usable answer fails instead of writing an empty
   }
 });
 
-test('api: message content given as text parts is joined', async () => {
+test('api: non-HTTP error codes keep HTTP status, wrapped 429 retries, and error:null falls back to body text', async () => {
+  // HTTP 429 with a non-HTTP vendor code (1302) and non-English message must still exit 42 after retries
+  await withMockApi(
+    (req, res) => reply(res, 429, { error: { code: 1302, message: '账户已达到速率限制' } }, { 'Retry-After': '0' }),
+    async ({ log, proj }) => {
+      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi']), 42);
+      assert.equal(log.length, 3);
+    }
+  );
+  // HTTP 503 wrapping an embedded 429 code must back off and retry
+  await withMockApi(
+    (req, res, entry, n) => {
+      if (n === 1) return reply(res, 503, { error: { code: 429, message: 'Provider busy' } }, { 'Retry-After': '0' });
+      return reply(res, 200, OK_BODY('recovered'));
+    },
+    async ({ log, proj }) => {
+      const out = path.join(proj, 'recovered.txt');
+      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--out', out]), 0);
+      assert.equal(log.length, 2);
+      assert.equal(fs.readFileSync(out, 'utf8'), 'recovered');
+    }
+  );
+  // HTTP 200 wrapping an embedded 429 must also retry instead of aborting on attempt 1
+  await withMockApi(
+    (req, res, entry, n) => {
+      if (n === 1) return reply(res, 200, { error: { code: 'rate_limit_exceeded', status: 429, message: 'Busy' } }, { 'Retry-After': '0' });
+      return reply(res, 200, OK_BODY('recovered-200'));
+    },
+    async ({ log, proj }) => {
+      const out = path.join(proj, 'recovered-200.txt');
+      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--out', out]), 0);
+      assert.equal(log.length, 2);
+      assert.equal(fs.readFileSync(out, 'utf8'), 'recovered-200');
+    }
+  );
+  // HTTP 429 with an embedded 402 (hard quota) must stop retrying immediately after 1 request
+  await withMockApi(
+    (req, res) => reply(res, 429, { error: { code: 402, message: 'More credits required' } }, { 'Retry-After': '0' }),
+    async ({ log, proj }) => {
+      assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi']), 42);
+      assert.equal(log.length, 1);
+    }
+  );
+  // Non-200 with { error: null, detail: ... } must surface the body text instead of "null"
+  await withMockApi(
+    (req, res) => reply(res, 400, { error: null, detail: 'gateway rejected request' }),
+    async ({ proj }) => {
+      const printed = [];
+      const origLog = console.log;
+      console.log = (line) => printed.push(String(line));
+      let code;
+      try {
+        code = await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--json']);
+      } finally {
+        console.log = origLog;
+      }
+      assert.equal(code, 1);
+      assert.match(JSON.parse(printed.at(-1)).error, /gateway rejected request/);
+    }
+  );
+});
+
+test('api: message content given as text parts joins text, output_text, and untyped text parts', async () => {
   await withMockApi(
     (req, res) =>
-      reply(res, 200, { choices: [{ message: { content: [{ type: 'text', text: 'hel' }, { type: 'text', text: 'lo' }] }, finish_reason: 'stop' }] }),
+      reply(res, 200, {
+        choices: [
+          {
+            message: {
+              content: [
+                { type: 'thinking', text: 'do not leak' },
+                { type: 'text', text: 'he' },
+                { text: 'l' },
+                { type: 'refusal', text: 'ignored' },
+                { type: 'output_text', text: 'lo' },
+              ],
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      }),
     async ({ proj }) => {
       const out = path.join(proj, 'parts.md');
       assert.equal(await runApiMain(['chat', '--cwd', proj, '--prompt', 'hi', '--out', out]), 0);
@@ -323,31 +406,57 @@ test('api: message content given as text parts is joined', async () => {
   );
 });
 
-test('run-cli: a failed worker keeps an earlier --out file; a killed worker says why', () => {
-  const { classifyWorkerResult } = require('../lib/run-cli.cjs');
+test('run-cli: failed or scope-violating runs keep an earlier --out file; killed workers say why', () => {
+  const { classifyWorkerResult, finishResult, describeStatusProbeFailure } = require('../lib/run-cli.cjs');
   const dir = tmpDir('ai-team-out-');
+  const origLog = console.log;
+  const origErrWrite = process.stderr.write.bind(process.stderr);
+  const origOutWrite = process.stdout.write.bind(process.stdout);
   try {
     const out = path.join(dir, 'review.md');
     fs.writeFileSync(out, 'EARLIER GOOD REVIEW');
-    for (const res of [
-      { status: 1, stdout: 'usage limit reached', stderr: '' },
-      { status: 1, stdout: 'some error text', stderr: '' },
-      { status: 0, stdout: 'CANNOT_READ_DIFF', stderr: '' },
-      { status: null, signal: 'SIGKILL', stdout: 'partial', stderr: '' },
+    const captured = [];
+    console.log = (line) => captured.push(String(line));
+    process.stderr.write = () => true;
+    process.stdout.write = () => true;
+
+    for (const [res, meta] of [
+      [{ status: 1, stdout: 'usage limit reached', stderr: '' }, {}],
+      [{ status: 1, stdout: 'some error text', stderr: '' }, {}],
+      [{ status: 0, stdout: 'CANNOT_READ_DIFF', stderr: '' }, {}],
+      [{ status: null, signal: 'SIGKILL', stdout: 'partial', stderr: '' }, {}],
+      [{ status: 0, stdout: 'OUT OF SCOPE ANSWER', stderr: '' }, { outOfScope: ['outside.txt'] }],
     ]) {
-      const r = classifyWorkerResult(res, dir, out, 'w');
-      assert.notEqual(r.exitCode, 0);
-      assert.equal(r.writtenPath, null);
+      const code = finishResult(res, dir, out, 'w', { json: true, meta });
+      assert.notEqual(code, 0);
+      assert.equal(JSON.parse(captured.at(-1)).outFile, null);
       assert.equal(fs.readFileSync(out, 'utf8'), 'EARLIER GOOD REVIEW');
     }
-    const killed = classifyWorkerResult({ status: null, signal: 'SIGTERM', stdout: '', stderr: '' }, dir, null, 'w');
+
+    const killed = classifyWorkerResult({ status: null, signal: 'SIGTERM', stdout: '', stderr: '' }, 'w');
     assert.equal(killed.exitCode, 1);
     assert.match(killed.errorMsg, /"w" was stopped by SIGTERM/);
-    // A successful run still writes --out
-    const ok = classifyWorkerResult({ status: 0, stdout: 'NEW REVIEW', stderr: '' }, dir, out, 'w');
-    assert.equal(ok.exitCode, 0);
+    assert.match(
+      describeStatusProbeFailure({ status: null, signal: 'SIGTERM', stdout: '', stderr: '' }, 'w'),
+      /"w" was stopped by SIGTERM/
+    );
+    assert.match(
+      describeStatusProbeFailure(
+        { error: { code: 'ETIMEDOUT', message: 'spawnSync ETIMEDOUT' }, status: null, signal: 'SIGTERM', stdout: '', stderr: '' },
+        'w'
+      ),
+      /ETIMEDOUT/
+    );
+
+    // A fully successful run still writes --out
+    const okCode = finishResult({ status: 0, stdout: 'NEW REVIEW', stderr: '' }, dir, out, 'w', { json: true });
+    assert.equal(okCode, 0);
+    assert.equal(JSON.parse(captured.at(-1)).outFile, out);
     assert.equal(fs.readFileSync(out, 'utf8'), 'NEW REVIEW');
   } finally {
+    console.log = origLog;
+    process.stderr.write = origErrWrite;
+    process.stdout.write = origOutWrite;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -935,11 +1044,11 @@ test('doctor: reminds about Copilot providers whose pinned model is not verified
 
 test('run-cli: a model the account does not offer is reported as [MODEL_UNAVAILABLE]', () => {
   const { classifyWorkerResult } = require('../lib/run-cli.cjs');
-  const r = classifyWorkerResult({ status: 1, stdout: '', stderr: 'Execution failed: Model "gpt-5" is not available.' }, os.tmpdir(), null, 'copilot-reviewer');
+  const r = classifyWorkerResult({ status: 1, stdout: '', stderr: 'Execution failed: Model "gpt-5" is not available.' }, 'copilot-reviewer');
   assert.equal(r.exitCode, 1);
   assert.match(r.errorMsg, /\[MODEL_UNAVAILABLE\] Model "gpt-5".*"copilot-reviewer"/);
   // a successful run that merely mentions the phrase is untouched
-  assert.equal(classifyWorkerResult({ status: 0, stdout: 'Model "x" is not available here', stderr: '' }, os.tmpdir(), null, 'p').errorMsg, null);
+  assert.equal(classifyWorkerResult({ status: 0, stdout: 'Model "x" is not available here', stderr: '' }, 'p').errorMsg, null);
 });
 
 test('doctor: warns about every configured CLI provider that is not installed, not only the default', () => {
