@@ -2,7 +2,7 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
-## [Unreleased]
+## [2.3.2] - 2026-12-13
 
 ### Fixed
 - **`delegate --revert-out-of-scope` no longer deletes files.** In a real run the host agent wrote a new file in the same tree while a delegate ran; the audit counted it as the worker's out-of-scope edit and deleted it, although the worker had written nothing. A revert now first moves new files, and copies changed tracked files, to `.ai/scope-backup/<time>/` (kept out of `git status`), and prints `[SCOPE_BACKUP]` (`backupDir` in `--json`). A file that cannot be backed up is left as is.
