@@ -2,6 +2,14 @@
 
 All notable changes to `ai-team-kit` are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **`delegate --revert-out-of-scope` no longer deletes files.** In a real run the host agent wrote a new file in the same tree while a delegate ran; the audit counted it as the worker's out-of-scope edit and deleted it, although the worker had written nothing. A revert now first moves new files, and copies changed tracked files, to `.ai/scope-backup/<time>/` (kept out of `git status`), and prints `[SCOPE_BACKUP]` (`backupDir` in `--json`). A file that cannot be backed up is left as is.
+- **Changes the worker did not make are left alone.** After a Claude Code `delegate`, the kit reads the worker's own session log (`~/.claude/projects/*/<session>.jsonl`). An out-of-scope change to a file the worker never wrote, in a run where it ran no shell, MCP or subagent tool, is reported as `[SCOPE_WARN] Changed during the run, but not by the worker` (`foreignChanges` in `--json`), is not reverted and does not cause exit 44. Without a log (other CLIs), or after a shell command, every change still counts as possibly the worker's.
+- **A worker that could not write is reported as blocked (new exit `45`, `[WORKER_BLOCKED]`).** Headless Claude Code refuses every write under `~/.claude/` as a sensitive location and cannot ask for approval, so a delegate there produced nothing and ended with exit 0 or 44. `delegate` with a Claude Code worker now stops before the run when `--cwd` is inside `~/.claude/` (or `CLAUDE_CONFIG_DIR`); `--allow-protected-cwd` overrides. After a run, refused writes are listed (`blockedWrites` in `--json`), and the run exits 45 when the worker changed nothing in the project. A `--scope` inside a project `.claude/` folder prints `[WORKER_WARN]`.
+- Skills and README: the host must not write in the delegate's tree during a run; where a worker cannot write.
+
 ## [2.3.1] - 2026-12-12
 
 ### Fixed

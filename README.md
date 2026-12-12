@@ -14,7 +14,7 @@ Portable, zero-dependency multi-AI agent collaboration kit for **Antigravity**, 
 ## Key Features
 
 - **Zero Dependencies & Cross-Platform**: Pure Node.js (>= 18), works on Windows (PowerShell 5.1+ / CMD), macOS, and Linux (CI runs all three).
-- **Hard Scope Audit (`delegate --scope`, `exit 44`)**: Snapshots git state before/after delegation, flags out-of-scope file edits (`[SCOPE_VIOLATION]`), and supports `--revert-out-of-scope` to restore unintended changes while keeping pre-existing dirty edits intact. File names are matched literally (Next.js `app/[id]/` is safe). Edited git-ignored files such as `.env` are reported but never reverted (git has no copy of them), so ignored files your tests or build write outside the folders you allowed (e.g. `.eslintcache`, `*.log`) show up too: allow them with an extra `--scope "*.log"`; changes *inside* ignored folders (`node_modules/`, `dist/`) are not seen. If the worker changes `.git/config`, hooks or `info/attributes`, the audit stops before running git and reverts nothing.
+- **Hard Scope Audit (`delegate --scope`, `exit 44`)**: Snapshots git state before/after delegation, flags out-of-scope file edits (`[SCOPE_VIOLATION]`), and supports `--revert-out-of-scope` to restore unintended changes while keeping pre-existing dirty edits intact. File names are matched literally (Next.js `app/[id]/` is safe). Edited git-ignored files such as `.env` are reported but never reverted (git has no copy of them), so ignored files your tests or build write outside the folders you allowed (e.g. `.eslintcache`, `*.log`) show up too: allow them with an extra `--scope "*.log"`; changes *inside* ignored folders (`node_modules/`, `dist/`) are not seen. If the worker changes `.git/config`, hooks or `info/attributes`, the audit stops before running git and reverts nothing. A revert never deletes: every file it touches is first moved or copied to `.ai/scope-backup/<time>/` (`[SCOPE_BACKUP]`), because a change made during the run may be someone else's. With a Claude Code worker, the kit reads the worker's own session log, and an out-of-scope change the worker never made (when it ran no shell command) is reported but left alone. Don't write in the same tree yourself while a delegate runs.
 - **One-Command Health Check (`doctor`) & Structured `--json` Output**: Run `ai-team-kit doctor` to verify Node, config, runtime, installed skill versions, CLIs/env vars, and active policies; pass `--json` to any core command for deterministic machine-readable output.
 - **Lightweight Run Log (`runs`)**: Every `run-cli` / `run-api` call adds one line to `~/.config/ai-team-kit/runs.jsonl` (provider, model, exit code, time, tokens — never prompts or answers). View recent runs with `ai-team-kit runs`.
 - **Config-Driven Profiles (`personal` / `work` / `work-copilot`)**: Decouples portable skills from machine-local CLIs, endpoints, and API keys (`~/.config/ai-team-kit/config.json`). *Note: Profiles only select default providers; compliance blocking is enforced by `.ai-team.json`.*
@@ -152,6 +152,14 @@ When a request asks for thinking (`thinking.type: "enabled"` or a `reasoning_eff
 
 Each `run-cli` / `run-api` call appends one line to `~/.config/ai-team-kit/runs.jsonl`: time, command, provider, model, exit code, duration, token usage and the project folder name. Prompts, file contents and answers are never written. View recent runs with `node bin/cli.cjs runs` (`--limit <n>`, default 20, `0` shows every run in the current file; `--json`). The file rolls over at 5 MB. Turn logging off with `"logRuns": false` at the top level of `config.json` or `AI_TEAM_NO_LOG=1`.
 
+## Where a Worker Cannot Write
+
+Headless workers cannot ask for approval, so a write their permission rules refuse simply does not happen. Claude Code treats everything under its own folder (`~/.claude/`, or `CLAUDE_CONFIG_DIR`) as sensitive and refuses to write there in headless mode.
+
+- `run-cli delegate` with a Claude Code worker and `--cwd` inside that folder stops before the worker starts: `[WORKER_BLOCKED]`, exit `45`. Delegate in a copy outside it and copy the result back, write the files yourself, or use a Codex / Copilot worker. `--allow-protected-cwd` runs it anyway (for a Claude Code version that allows it).
+- A `--scope` inside a project's `.claude/` folder prints `[WORKER_WARN]` and runs.
+- After a Claude Code `delegate`, the kit reads the worker's session log. If writes were refused and the worker changed nothing in the project (nothing in `--scope`), the run ends with `[WORKER_BLOCKED]` (exit `45`, `blockedWrites` in `--json`) instead of success or `44`. Some writes refused but others done: `[WORKER_WARN]`.
+
 ## Follow-Up in the Same Worker Session
 
 Each `review` / `ask` / `delegate` on a **Claude Code** or **Copilot** worker starts a session with an id the kit picks, prints `[SESSION] <id>` (`sessionId` in `--json`) and remembers it in `~/.config/ai-team-kit/sessions.jsonl` (id, provider, folder, time — no prompts or answers; the last 200 are kept). Continue it with `run-cli ask --resume <id|last>` or `run-cli delegate --resume <id|last>`: the worker still has the diff and its own findings, so a follow-up costs only the new question.
@@ -226,6 +234,7 @@ Any blocked call exits with code `43` (`[POLICY_BLOCKED]`).
 | `42` | `[QUOTA_EXCEEDED]` — quota, balance, or a rate limit that survived retries |
 | `43` | `[POLICY_BLOCKED]` — refused by `.ai-team.json` |
 | `44` | `[SCOPE_VIOLATION]` — `run-cli delegate --scope` detected out-of-scope file modifications. If the worker itself failed or timed out, its own code (`1`/`42`/`124`) is kept and the scope lines are still printed |
+| `45` | `[WORKER_BLOCKED]` — a Claude Code `delegate` could not write: `--cwd` is inside `~/.claude/` (checked before the run), or every write the worker tried was refused and it changed nothing. Takes precedence over `44` |
 | `124` | CLI worker timed out (raise with `--timeout-ms` or provider `timeoutMs`) |
 
 ## Development
